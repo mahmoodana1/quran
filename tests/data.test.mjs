@@ -108,3 +108,22 @@ test('الحديث: every kitab has its parts, each hadith its text, the names i
   assert.ok(shards[7272]?.s.includes('الزهري'));
   assert.equal(json('data/hadith/search/rawi.json').length, Object.keys(shards).length);
 });
+
+// الحديث: the source's placeholders are not narrators, the grades are Ibn Hajar's where he gave one
+// (tools/taqrib.py), and the ways an author gives as «قوله» are marked (tools/hadith_mawquf.py)
+test('hadith narrators: placeholders ungraded, grades from the Taqrib', () => {
+  const card = id => json(`data/hadith/rawi/${id % 64}.json`)[id];
+  for (const id of [30000, 30001, 30002, 1131]) assert.equal(card(id).k, 0, `placeholder ${id}`);
+  assert.equal(card(457).k, 5);   // أحمد بن عبد الرحمن بن وهب: «صدوق تغير بأخرة», not ضعيف
+  assert.equal(card(379).k, 6);   // مصدع: «مقبول», not مجهول
+  assert.equal(card(4606).k, 8);  // عبد الكريم بن أبي المخارق: «ضعيف», not متروك
+  for (const f of readdirSync(new URL('data/hadith/rawi/', root))) for (const c of Object.values(json(`data/hadith/rawi/${f}`))) {
+    for (const key of ['te', 'st']) for (const x of c[key] || []) assert.ok(![30000, 30001, 30002, 1131].includes(x[0]) || c.k === 0, `${c.s}: a placeholder among his ${key}`);
+  }
+});
+test('hadith 7042: three of its ways given as «قوله» are mawquf, the marfu\' one is not', () => {
+  const d = json('data/hadith/bukhari/90-0.json'), h = d.h.find(x => x.n[0] === 7042);
+  assert.deepEqual(h.mw, [0, 1, 2]);
+  const marfu = h.c.findIndex(c => c.includes(746)); // أيوب السختياني
+  assert.ok(!h.mw.includes(marfu));
+});

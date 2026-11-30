@@ -112,6 +112,21 @@ def aya_of(q):
 # ------------------------------------------------------------------ narrators
 rank = {}
 for rid, rno in db.execute('select id, rank_no from rawis'): rank[rid] = rno
+# the level from Ibn Hajar's own words in the Taqrib where it says (tools/taqrib.py), not the graph's;
+# the graph's placeholders (a ta'liq, a break, an irsal, an unnamed narrator) are no narrators: 0
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from taqrib import grade
+NOT_RAWI = (30000, 30001, 30002, 1131)
+IH_IDS = ','.join(str(a) for a, s in db.execute('select id, shuhra from alems') if CRITIC_FIX.get(s, s) == 'ابن حجر العسقلاني')
+ih_q = collections.defaultdict(list)
+for rid, qawl in db.execute(f'select rawi_id, qawl from aqwal where alem_id in ({IH_IDS}) order by id'):
+    ih_q[rid].append(('ابن حجر العسقلاني', re.sub(r'\s+', ' ', qawl.strip())))
+IH = {}
+for rid, qs in ih_q.items():
+    lv, w, his = grade(rank.get(rid, 0), qs)
+    if w: IH[rid] = (w, his)
+    if his: rank[rid] = lv
+for rid in NOT_RAWI: rank[rid] = 0
 def short(rid, name, nick):
     return (nick or name).strip()
 
@@ -289,7 +304,8 @@ for rid in used_rawis:
     r = rows.get(rid)
     if not r: continue
     _, name, nick, rno, rk, tb, b, d, age, prof, nasab, iq, dp, tad, ikh, stub = r
-    c = {'s': SN[rid], 'f': name, 'k': rno, 'rk': rk or '', 'tb': tb, 'n': used_rawis[rid]}
+    c = {'s': SN[rid], 'f': name, 'k': rank[rid], 'rk': IH[rid][0] if rid in IH else rk or '', 'tb': tb, 'n': used_rawis[rid]}
+    if rid in IH and IH[rid][1]: c['ih'] = 1
     for key, v in (('b', b), ('d', d), ('age', age), ('pr', prof), ('ns', nasab), ('iq', iq), ('dp', dp)):
         if v and str(v).strip(): c[key] = str(v).strip()
     if tad: c['tad'] = 1
@@ -358,3 +374,7 @@ index['rawi'] = len(os.listdir(f'{OUT}/rawi'))
 json.dump(index, open(f'{OUT}/index.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print('suras not known', unknown_suras.most_common(8))
 print('narrators', len(used_rawis), 'groups', len(gw), 'topics', len(tree))
+
+# the ways their authors give as a companion's own words, «قوله» (tools/hadith_mawquf.py)
+import hadith_mawquf
+print(hadith_mawquf.run(OUT), 'hadiths with a mawquf way marked')

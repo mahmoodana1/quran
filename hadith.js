@@ -42,9 +42,9 @@ const Hadith = (() => {
   // a narrator's standing (Ibn Hajar's twelve grades, rank 1–12): its colour
   // the source's placeholders are not narrators (it gives them grade 12, «متروك»): where the author
   // dropped the start of the chain (تعليق), a break (انقطاع، إرسال), a narrator left unnamed (مبهم)
-  const NOT_RAWI = { 30000: 'gap', 30001: 'tq', 30002: 'gap', 1131: 'mb' };
+  const NOT_RAWI = { 30000: 'gap', 30001: 'tq', 30002: 'ir', 1131: 'mb' };
   const RK = (k, id) => NOT_RAWI[id] || (k === 1 ? 'sh' : k <= 3 ? 'th' : k <= 5 ? 'sd' : k <= 7 ? 'mq' : k <= 9 ? 'dh' : k ? 'mt' : 'gap');
-  const RK_NAME = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول أو مجهول الحال', dh: 'ضعيف أو مجهول', mt: 'متروك أو متهم', gap: 'انقطاع في الإسناد', tq: 'ليس راويًا: هنا حذف المصنِّف أول الإسناد (تعليق)، فلا حكم عليه', mb: 'راوٍ لم يُسمَّ في الإسناد، فلا يُعرف حاله' };
+  const RK_NAME = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول أو مجهول الحال', dh: 'ضعيف أو مجهول', mt: 'متروك أو متهم', gap: 'انقطاع في الإسناد', tq: 'ليس راويًا: هنا حذف المصنِّف أول الإسناد (تعليق)، فلا حكم عليه', ir: 'ليس راويًا: هنا لم يُذكر الصحابي (إرسال)', mb: 'راوٍ لم يُسمَّ في الإسناد، فلا يُعرف حاله' };
   // Ibn Hajar's generations (Taqrib al-Tahdhib)
   const TB = ['', 'الصحابة', 'كبار التابعين', 'الطبقة الوسطى من التابعين', 'طبقة تلي الوسطى من التابعين', 'الطبقة الصغرى من التابعين',
     'طبقة عاصروا الخامسة ولم يثبت لهم لقاء الصحابة', 'كبار أتباع التابعين', 'الطبقة الوسطى من أتباع التابعين', 'الطبقة الصغرى من أتباع التابعين',
@@ -323,7 +323,7 @@ const Hadith = (() => {
       const all = refs.length;
       refs = refs.slice(0, 30);
       const got = (await Promise.all(refs.map(r => hadith(...r).then(x => ({ r, ...x })).catch(() => null)))).filter(Boolean);
-      const names = {}, ways = got.map(g => { Object.assign(names, g.R); return { c: g.h.c || [], ref: { b: g.r[0], k: g.r[1], j: g.r[2], l: label(g.r[0], g.h) }, own: g.r === refs[0] }; });
+      const names = {}, ways = got.map(g => { Object.assign(names, g.R); return { c: g.h.c || [], mw: g.h.mw || [], ref: { b: g.r[0], k: g.r[1], j: g.r[2], l: label(g.r[0], g.h) }, own: g.r === refs[0] }; });
       // (back from a narrator's page: the tree as it was left, its branches open and its choice)
       const key = `${b}:${k}:${j}`;
       if (T?.key !== key) { T = buildTree(ways, names, h.ty == null || h.ty === 0); if (T) T.key = key; }
@@ -342,6 +342,7 @@ const Hadith = (() => {
     async rawi({ id }) {
       const r = await rawi(id);
       if (r) r.id = id;
+      if (NOT_RAWI[id]) return bar(GAP[NOT_RAWI[id]].t) + gapHTML(NOT_RAWI[id], r);
       if (!r) return bar('الراوي') + '<div class="empty"><b>لا ترجمة له هنا</b>لم تُذكر له ترجمة في المصدر.</div>';
       return bar('ترجمة الراوي') + rawiHTML(r);
     },
@@ -440,12 +441,13 @@ const Hadith = (() => {
       ${tags.length ? `<span class="hd-tags">${tags.join('')}</span>` : ''}</div>`;
   }
   // the chain, down the page: the author at the top, each narrator with his standing, the Prophet ﷺ at the end
-  const RK_WORD = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول', dh: 'ضعيف', mt: 'متروك', gap: 'انقطاع', tq: 'تعليق', mb: 'مبهم' };
-  function chainHTML(c, names, h) {
-    const end = h.ty == null || h.ty === 0 ? '<li class="hd-nb"><b>النبي ﷺ</b></li>' : '';
+  const RK_WORD = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول', dh: 'ضعيف', mt: 'متروك', gap: 'انقطاع', tq: 'تعليق', ir: 'إرسال', mb: 'مبهم' };
+  // (a way the author gives as the companion's own words, «قوله»: tools/hadith_mawquf.py, h.mw)
+  function chainHTML(c, names, h, i = 0) {
+    const end = h.mw?.includes(i) ? '<li class="hd-nb hd-mw"><b>موقوف على الصحابي</b><small>قال المصنِّف: «قوله»، أي من كلامه لا مرفوعًا</small></li>'
+      : h.ty == null || h.ty === 0 ? '<li class="hd-nb"><b>النبي ﷺ</b></li>' : '';
     return `<ol class="hd-chain">${c.map((id, i) => {
       const [n, k] = names[id] || ['', 0], r = RK(k, id);
-      if (k === 0 && /إرسال|انقطاع/.test(n)) return `<li class="r-gap"><span class="hd-cn">${esc(n)}</span><small>انقطاع</small></li>`;
       return `<li class="r-${r}"><button class="hd-cn" data-hd-rawi="${id}">${esc(n)}</button><small>${i ? RK_WORD[r] : 'المصنِّف'}</small></li>`;
     }).join('')}${end}</ol>`;
   }
@@ -459,15 +461,21 @@ const Hadith = (() => {
   let T = null;
   function buildTree(ways, names, marfu) {
     const root = { id: 0, key: 'r', kids: new Map(), refs: [], own: true, up: null };
-    for (const w of ways) for (const c of w.c) {
+    // (a companion reached only by mawquf ways hangs free, no line up to the Prophet ﷺ; a mawquf
+    // way's book is marked «موقوف»)
+    for (const w of ways) w.c.forEach((c, ci) => {
       let n = root;
+      const mw = w.mw.includes(ci);
       for (const id of [...c].reverse()) {
-        if (!n.kids.has(id)) n.kids.set(id, { id, key: `${n.key}.${id}`, kids: new Map(), refs: [], own: false, up: n });
+        if (!n.kids.has(id)) n.kids.set(id, { id, key: `${n.key}.${id}`, kids: new Map(), refs: [], own: false, up: n, raf: false });
+        if (n === root && !mw) n.kids.get(id).raf = true;
         n = n.kids.get(id);
         if (w.own) n.own = true;
       }
-      if (w.ref && !n.refs.some(x => x.b === w.ref.b && x.k === w.ref.k && x.j === w.ref.j)) n.refs.push({ ...w.ref, own: w.own });
-    }
+      const old = w.ref && n.refs.find(x => x.b === w.ref.b && x.k === w.ref.k && x.j === w.ref.j);
+      if (old) old.mw = old.mw && mw;
+      else if (w.ref) n.refs.push({ ...w.ref, own: w.own, mw });
+    });
     if (!root.kids.size) return null;
     const byKey = new Map(), open = new Set(['r']);
     let people = 0;
@@ -502,9 +510,9 @@ const Hadith = (() => {
       if (n !== root) {
         const [nm, rk] = names[n.id] || ['', 0], r = RK(rk, n.id), leaf = !n.kids.size;
         nodes.push(`<div class="hd-tn r-${r}${n.own ? ' own' : ''}" style="left:${L(n.x) - NW / 2}px;top:${yOf(n.d)}px">
-          <button class="hd-tnb" data-hd-rawi="${n.id}" aria-label="${esc(nm)}"><i class="hd-tc">${esc(initial(nm))}</i><span class="hd-tname">${esc(nm || '—')}</span><small>${leaf ? 'المصنِّف' : RK_WORD[r]}</small></button>
-          ${leaf && n.refs.length ? `<span class="hd-trefs">${n.refs.map(x => `<button class="hd-tref${x.own ? ' own' : ''}" data-hd-go="${x.b}:${x.k}:${x.j}">${SHORT[x.b]} ${ar(x.l)}</button>`).join('')}</span>` : ''}</div>`);
-        if (parent !== root || marfu) {
+          <button class="hd-tnb" data-hd-rawi="${n.id}" aria-label="${esc(nm)}"><i class="hd-tc">${NOT_RAWI[n.id] ? '…' : esc(initial(nm))}</i><span class="hd-tname">${esc(nm || '—')}</span><small>${leaf ? 'المصنِّف' : RK_WORD[r]}</small></button>
+          ${leaf && n.refs.length ? `<span class="hd-trefs">${n.refs.map(x => `<button class="hd-tref${x.own ? ' own' : ''}" data-hd-go="${x.b}:${x.k}:${x.j}">${SHORT[x.b]} ${ar(x.l)}${x.mw ? ' · موقوف' : ''}</button>`).join('')}</span>` : ''}</div>`);
+        if (parent !== root || marfu && n.raf) {
           const x1 = L(parent.x), y1 = yOf(parent.d) + (parent === root ? 62 : LB), x2 = L(n.x), y2 = yOf(n.d) + 1, my = (y1 + y2) / 2;
           lines.push(`<path class="${n.own ? 'own' : ''}" d="M${x1} ${y1}C${x1} ${my} ${x2} ${my} ${x2} ${y2}"/>`);
         }
@@ -590,8 +598,8 @@ const Hadith = (() => {
         ${h.hk ? `<p class="hd-hk"><b>حكم الإسناد</b> ${esc(h.hk)} <small>(موسوعة الحديث)</small></p>` : ''}</div>
       ${full ? `<details class="hd-sec hd-fold"><summary><h3>الحديث بإسناده<small>اضغط على اسم الراوي لترجمته</small></h3></summary><p class="hd-sanad">${full}</p></details>` : ''}
       ${chains.length ? `<section class="hd-sec"><h3 class="hd-chh">سلسلة الرواة<small>من المصنِّف إلى ${h.ty == null || h.ty === 0 ? 'النبي ﷺ' : 'قائله'}</small><button class="hd-treeic" data-hd-tree aria-label="شجرة الإسناد">${IC.tree}<span>الشجرة</span></button></h3>
-        ${chainHTML(chains[0], names, h)}
-        ${chains.length > 1 ? `<details class="hd-more-c"><summary>${chains.length === 2 ? 'طريق آخر' : `${ar(chains.length - 1)} طرق أخرى`} في هذا الموضع</summary>${chains.slice(1).map(c => chainHTML(c, names, h)).join('')}</details>` : ''}
+        ${chainHTML(chains[0], names, h, 0)}
+        ${chains.length > 1 ? `<details class="hd-more-c"><summary>${chains.length === 2 ? 'طريق آخر' : `${ar(chains.length - 1)} طرق أخرى`} في هذا الموضع</summary>${chains.slice(1).map((c, i) => chainHTML(c, names, h, i + 1)).join('')}</details>` : ''}
 </section>` : ''}
       ${others.length ? `<section class="hd-sec"><h3>روايات أخرى للحديث<small>${h.on > others.length ? `${ar(h.on)} رواية، أولها:` : 'في الكتب الثلاثة'}</small></h3>
         <div class="group">${others.map(([b2, k2, j2, l, same]) => `<button class="row hd-orow" data-hd-go="${b2}:${k2}:${j2}"><span class="num hd-bn">${SHORT[b2]}${star(l)}</span>
@@ -602,13 +610,13 @@ const Hadith = (() => {
 
   // ---------------------------------------------------------------- a narrator
   function rawiHTML(r) {
-    const R_ = RK(r.k, r.id), rated = !NOT_RAWI[r.id], split = t => (t || '').split(/\s*[،,]\s*/).map(x => x.trim()).filter(Boolean);
+    const R_ = RK(r.k, r.id), split = t => (t || '').split(/\s*[،,]\s*/).map(x => x.trim()).filter(Boolean);
     const gen = r.k === 1 ? 'من الصحابة رضي الله عنهم' : TB[r.tb] ? `من ${TB[r.tb]}` : '';
     // 1. the head: his name, his generation, three numbers
     const head = `<div class="hd-hero hd-rhero"><span class="hd-hero-ic">${IC.person}</span>
       <b class="hd-hero-name">${esc(r.s)}</b>${gen ? `<span class="hd-hero-s">${gen}</span>` : ''}
       <div class="hd-stats">
-        <div><b>${RK_WORD[R_]}</b><small>${r.k === 1 ? 'عدالته' : rated ? 'عند ابن حجر' : 'في الإسناد'}</small></div>
+        <div><b>${RK_WORD[R_]}</b><small>${r.k === 1 ? 'عدالته' : r.ih ? 'عند ابن حجر' : 'مرتبته'}</small></div>
         <div><b>${r.d ? `${ar(r.d)}هـ` : '—'}</b><small>وفاته</small></div>
         <div><b>${ar(r.n)}</b><small>${r.n > 2 && r.n <= 10 ? 'أحاديث' : 'حديثًا'} في الكتب الثلاثة</small></div>
       </div></div>`;
@@ -616,9 +624,10 @@ const Hadith = (() => {
     const flags = [r.tad && ['موصوف بالتدليس', 'قد يروي عمّن لقيه ما لم يسمعه منه بلفظ محتمل'], r.ikh && ['اختلط أو تغيّر حفظه', 'تُميَّز روايته قبل الاختلاط من روايته بعده']].filter(Boolean);
     const verdict = `<section class="hd-sec"><h3>الحكم عليه</h3><div class="hd-box hd-verdict">
       <p class="hd-v">${esc(r.rk || RK_NAME[R_])}</p>
-      ${rated ? `<small class="hd-v-src">${r.k === 1 ? 'الصحابة كلهم عدول' : 'خلاصة ابن حجر في «تقريب التهذيب»'}</small>` : ''}
-      ${rated && r.k > 1 ? `<div class="hd-scale" aria-label="مرتبته ${ar(r.k)} من ١٢">${Array.from({ length: 12 }, (_, i) => `<i class="${i + 1 === r.k ? 'on' : i + 1 < r.k ? 'up' : ''}"></i>`).join('')}</div>
-        <div class="hd-scale-l"><span>أعلى المراتب</span><b>مرتبته ${ar(r.k)} من ١٢</b><span>أدناها</span></div>` : ''}
+      <small class="hd-v-src">${r.k === 1 ? 'الصحابة كلهم عدول' : (r.q || []).some(([w, t]) => w === 'ابن حجر العسقلاني' && /^قال في التقريب/.test(t)) ? 'ابن حجر في «تقريب التهذيب»' : 'خلاصة أقوال النقاد فيه (من المصدر؛ ليس لابن حجر فيه حكم في «التقريب» هنا)'}</small>
+      ${r.k > 1 ? `<div class="hd-scale" aria-label="مرتبته ${ar(r.k)} من ١٢">${Array.from({ length: 12 }, (_, i) => `<i class="${i + 1 === r.k ? 'on' : i + 1 < r.k ? 'up' : ''}"></i>`).join('')}</div>
+        <div class="hd-scale-l"><span>أعلى المراتب</span><b>مرتبته ${ar(r.k)} من ١٢</b><span>أدناها</span></div>
+        ${r.ih ? `<p class="hd-note">المرتبة ${ORD[r.k]} عند ابن حجر في مقدمة «التقريب»: ${LEVEL[r.k]}.</p>` : ''}` : ''}
       ${flags.map(([t, d]) => `<div class="hd-flag">${IC.warn}<span><b>${t}</b><small>${d}</small></span></div>`).join('')}
     </div></section>`;
     // 3. who he was: the short facts as tiles, the long ones as rows
@@ -645,17 +654,85 @@ const Hadith = (() => {
       <div class="hd-box hd-qs">${q.map(([who, t], i) => `<button class="hd-qrow"${i >= 5 ? ' hidden' : ''} data-hd-qx><b>${esc(who)}</b><span>${esc(t.replace(/^قال في التقريب\s*/, ''))}</span></button>`).join('')}</div>
       ${q.length > 5 ? `<button class="hd-all" data-hd-aq>عرض ${q.length - 5 === 1 ? 'القول الباقي' : `الأقوال الباقية (${ar(q.length - 5)})`}</button>` : ''}</section>` : '';
     // 5. his teachers and his students in these books: tabs, a row each with how often
-    const list = (l, key, on) => {
-      const max = Math.max(...(l || []).map(x => x[2]), 1);
-      return `<div class="hd-box hd-people"${on ? '' : ' hidden'} data-hd-list-of="${key}">${(l || []).map(([id, name, c, k]) => `<button class="hd-prow" data-hd-rawi="${id}">
-        <span class="hd-dot r-${RK(k || 0, id)}"></span><span class="hd-pn"><b>${esc(name)}</b><small>${RK_WORD[RK(k || 0, id)]}</small></span>
-        <span class="hd-pc"><i style="width:${Math.round(c / max * 100)}%"></i><small>${nTimes(c)}</small></span></button>`).join('')}</div>`;
-    };
+    const list = peopleList;
     const te = r.te?.length, st = r.st?.length;
     const people = te || st ? `<section class="hd-sec"><h3>شيوخه وتلاميذه<small>في أسانيد الكتب الثلاثة</small></h3>
       <div class="hd-seg">${te ? `<button data-hd-tab="te" class="on">شيوخه <small>${ar(r.ten)}</small></button>` : ''}${st ? `<button data-hd-tab="st"${te ? '' : ' class="on"'}>تلاميذه <small>${ar(r.stn)}</small></button>` : ''}</div>
       ${te ? list(r.te, 'te', true) : ''}${st ? list(r.st, 'st', !te) : ''}</section>` : '';
     return `<article class="hd-rawi">${head}${verdict}${about}${critics}${people}</article>`;
+  }
+
+  function peopleList(l, key, on) {
+    const max = Math.max(...(l || []).map(x => x[2]), 1);
+    return `<div class="hd-box hd-people"${on ? '' : ' hidden'} data-hd-list-of="${key}">${(l || []).map(([id, name, c, k]) => `<button class="hd-prow" data-hd-rawi="${id}">
+      <span class="hd-dot r-${RK(k || 0, id)}"></span><span class="hd-pn"><b>${esc(name)}</b><small>${RK_WORD[RK(k || 0, id)]}</small></span>
+      <span class="hd-pc"><i style="width:${Math.round(c / max * 100)}%"></i><small>${nTimes(c)}</small></span></button>`).join('')}</div>`;
+  }
+
+  // Ibn Hajar's twelve levels, as he sets them out in the introduction to «تقريب التهذيب»
+  const ORD = ['', 'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة', 'الحادية عشرة', 'الثانية عشرة'];
+  const LEVEL = ['',
+    'الصحابة',
+    'من أُكِّد مدحه بأفعل كأوثق الناس، أو بتكرير الصفة لفظًا كثقة ثقة، أو معنًى كثقة حافظ',
+    'من أُفرد بصفة، كثقة أو متقن أو ثبت أو عدل',
+    'من قصر عن الثالثة قليلًا: صدوق، أو لا بأس به، أو ليس به بأس',
+    'من قصر عن الرابعة قليلًا: صدوق سيئ الحفظ، أو صدوق يهم، أو له أوهام، أو يخطئ، أو تغيّر بأخرة، ويلتحق بذلك من رُمي بنوع من البدعة',
+    'من ليس له من الحديث إلا القليل ولم يثبت فيه ما يُترك حديثه من أجله: مقبول حيث يُتابع، وإلا فليّن الحديث',
+    'من روى عنه أكثر من واحد ولم يوثَّق: مستور، أو مجهول الحال',
+    'من لم يوجد فيه توثيق لمعتبر، ووُجد فيه إطلاق الضعف ولو لم يُفسَّر: ضعيف',
+    'من لم يرو عنه غير واحد ولم يوثَّق: مجهول',
+    'من لم يوثَّق البتة، وضُعِّف مع ذلك بقادح: متروك، أو متروك الحديث، أو واهي الحديث، أو ساقط',
+    'من اتُّهم بالكذب',
+    'من أُطلق عليه اسم الكذب والوضع'];
+
+  // ---------------------------------------------------------------- not a narrator
+  // the source's placeholders, each a page of what it is and what the scholars said of it, with
+  // who comes before and after it in the chains of the three books
+  const GAP = {
+    tq: { t: 'موضع تعليق', s: 'ليس راويًا: هنا أسقط المصنِّف أول الإسناد',
+      what: 'التعليق أن يحذف المصنِّف من أول الإسناد راويًا أو أكثر، فيقول: «قال فلان» أو «رُوي عن فلان»، ولا يذكر من حدّثه به. فلا اسم هنا لأنه لا راوي مذكور في هذا الموضع؛ المصنِّف نفسه أسقطه، كقول البخاري (٧٠٤٢): «وقال قتيبة: حدثنا أبو عوانة…»، ولم يقل: «حدثنا قتيبة».',
+      look: 'انظر إلى لفظ المصنِّف قبل الاسم الذي بعده: «قال» و«وقال» و«روى» و«ذكر» صيغ جزم، و«يُروى» و«يُذكر» و«قيل» صيغ تمريض.',
+      q: [
+        ['ابن حجر، «نخبة الفكر»', 'السقط إما أن يكون من مبادئ السند من تصرّف مصنِّف، أو من آخره بعد التابعي، أو غير ذلك؛ فالأول: المعلَّق.'],
+        ['ابن الصلاح، «معرفة أنواع علم الحديث» (بمعناه)', 'ما علّقه البخاري بصيغة الجزم، كـ«قال» و«روى» و«ذكر»، فقد حكم بصحته عمّن علّقه عنه، ويبقى النظر فيمن فوقه. وما علّقه بصيغة التمريض، كـ«يُروى» و«يُذكر»، فليس فيه حكم منه بصحته، غير أن إيراده في كتاب موضوع للصحيح مُشعِر بأن له أصلًا.'],
+        ['ابن حجر، «هدي الساري» و«تغليق التعليق» (بمعناه)', 'المعلَّقات ليست من أصل موضوع «الصحيح»، وإنما يوردها البخاري استشهادًا وتنبيهًا؛ وقد وصلها ابن حجر كلها بأسانيدها في «تغليق التعليق».'],
+        ['النووي، مقدمة «شرح مسلم»، عن أبي علي الغساني (بمعناه)', 'المعلَّق في «صحيح مسلم» قليل، نحو أربعة عشر موضعًا، وأكثره موصول عنده في موضع آخر أو عند غيره.'],
+      ], te: 'من عُلِّق عنهم', st: 'المصنِّفون' },
+    gap: { t: 'موضع انقطاع', s: 'ليس راويًا: هنا سقط من الإسناد راوٍ أو أكثر',
+      what: 'الانقطاع أن يسقط من الإسناد راوٍ أو أكثر في أثنائه، فلا يُعرف من هو. فلا اسم هنا لأن الراوي الساقط لم يُذكر.',
+      look: 'يُعرف الساقط غالبًا بجمع طرق الحديث، فقد يُذكر في طريق آخر.',
+      q: [
+        ['ابن حجر، «نخبة الفكر»', 'ثم المردود: إما أن يكون لسقط أو طعن. فالسقط إما أن يكون من مبادئ السند من تصرّف مصنِّف، أو من آخره بعد التابعي، أو غير ذلك… والثالث: إن كان باثنين فصاعدًا مع التوالي فهو المعضَل، وإلا فالمنقطع.'],
+        ['ابن حجر، «نزهة النظر» (بمعناه)', 'إنما رُدّ لأنه لا يُعرف حال الساقط، فقد يكون غير ثقة.'],
+      ], te: 'فوقه إلى النبي ﷺ', st: 'دونه إلى المصنِّف' },
+    ir: { t: 'موضع إرسال', s: 'ليس راويًا: هنا لم يُذكر الصحابي',
+      what: 'المرسل أن يرفع التابعي الحديث إلى النبي ﷺ، فيقول: «قال رسول الله ﷺ»، ولا يذكر من سمعه منه. فلا اسم هنا لأن الواسطة بين التابعي والنبي ﷺ لم تُذكر.',
+      look: 'وأما ما أرسله صحابي عن النبي ﷺ ولم يسمعه منه، فحكمه الوصل عند الجمهور، لأن الصحابة كلهم عدول.',
+      q: [
+        ['ابن حجر، «نخبة الفكر»', 'فالأول: المعلَّق، والثاني (ما سقط من آخره بعد التابعي): المرسل.'],
+        ['ابن حجر، «نزهة النظر» (بمعناه)', 'هو من قسم المردود للجهل بحال المحذوف، لأنه يحتمل أن يكون صحابيًا، ويحتمل أن يكون تابعيًا.'],
+        ['مسلم، مقدمة «صحيحه»', 'والمرسل من الروايات في أصل قولنا وقول أهل العلم بالأخبار ليس بحجة.'],
+        ['الشافعي، «الرسالة» (بمعناه)', 'يُقبل مرسل كبار التابعين إذا اعتضد: بأن يُروى مسندًا من وجه آخر، أو مرسلًا من وجه آخر عن غير شيوخه، أو يوافق قول صحابي، أو يفتي به أكثر أهل العلم.'],
+        ['مالك وأبو حنيفة وأحمد في رواية (بمعناه)', 'يُحتجّ بالمرسل إذا كان المرسِل ثقة.'],
+      ], te: 'فوقه', st: 'من أرسلوا' },
+    mb: { t: 'راوٍ مبهم', s: 'راوٍ لم يُسمَّ في الإسناد',
+      what: 'المبهم راوٍ لم يُذكر اسمه، كقوله: «عن رجل»، أو «حدثني شيخ»، أو «عن بعض أصحابنا». و«اسم مبهم» ليس اسمه، بل علامة على أنه لم يُسمَّ، فلا تُعرف عينه ولا حاله من هذا الإسناد.',
+      look: 'يُعرف اسمه غالبًا من طريق آخر للحديث، وقد صنّف العلماء في تعيين المبهمين، كالخطيب البغدادي في «الأسماء المبهمة في الأنباء المحكمة».',
+      q: [
+        ['ابن حجر، «نخبة الفكر»', 'أو لا يُسمّى: فالمبهم، ولا يُقبل المبهم ولو أُبهم بلفظ التعديل، على الأصح.'],
+        ['قول الجمهور', 'إذا كان المبهم صحابيًا، كقوله: «عن رجل من أصحاب النبي ﷺ»، فلا يضرّ إبهامه، لأن الصحابة كلهم عدول.'],
+      ], te: 'روى عن', st: 'روى عنه' },
+  };
+  function gapHTML(type, r) {
+    const g = GAP[type], te = r?.te?.length, st = r?.st?.length;
+    return `<article class="hd-rawi"><div class="hd-hero hd-rhero"><span class="hd-hero-ic">${IC.person}</span>
+      <b class="hd-hero-name">${g.t}</b><span class="hd-hero-s">${g.s}</span>
+      ${r?.n ? `<div class="hd-stats"><div><b>${ar(r.n)}</b><small>${r.n > 2 && r.n <= 10 ? 'أحاديث' : 'حديثًا'} في الكتب الثلاثة</small></div></div>` : ''}</div>
+      <section class="hd-sec"><h3>ما هو</h3><div class="hd-box hd-verdict"><p class="hd-v hd-gapw">${g.what}</p></div><p class="hd-note">${g.look}</p></section>
+      <section class="hd-sec"><h3>أقوال العلماء فيه</h3><div class="hd-box hd-qs">${g.q.map(([who, t]) => `<button class="hd-qrow open" data-hd-qx><b>${who}</b><span>${t}</span></button>`).join('')}</div></section>
+      ${te || st ? `<section class="hd-sec"><h3>في أسانيد الكتب الثلاثة</h3>
+        <div class="hd-seg">${te ? `<button data-hd-tab="te" class="on">${g.te} <small>${ar(r.ten)}</small></button>` : ''}${st ? `<button data-hd-tab="st"${te ? '' : ' class="on"'}>${g.st} <small>${ar(r.stn)}</small></button>` : ''}</div>
+        ${te ? peopleList(r.te, 'te', true) : ''}${st ? peopleList(r.st, 'st', !te) : ''}</section>` : ''}</article>`;
   }
 
   function groupRow(g) {

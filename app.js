@@ -2440,7 +2440,7 @@ async function downloadMushaf() {
 // Each book of الحديث saved on its own (the settings: a card each): its kutub, a part at a time, and its
 // search; with the first of them, what the three share (the narrators, the subjects, the meanings).
 // In the mushaf's cache, where the panel's fetches find them (sw.js: data/ cache-first)
-const HADITH_V = 2; // bump with data/hadith/ (tools/hadith.py); hadith.js and its worker use it
+const HADITH_V = 3; // bump with data/hadith/ (tools/hadith.py); hadith.js and its worker use it
 const HD_BOOKS = [['bukhari', 'صحيح البخاري'], ['muslim', 'صحيح مسلم'], ['abudawud', 'سنن أبي داود']];
 const HQ = Object.fromEntries(HD_BOOKS.map(([b]) => [b, { running: false, stop: false, done: 0, total: 0, failed: 0 }]));
 let hdIndexP = null;
