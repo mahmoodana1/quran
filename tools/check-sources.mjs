@@ -3,7 +3,8 @@
 // - mp3quran.net: the first and last surah of every recording timed in data/audio/, each the size
 //   recorded there (a file replaced by another recording would put every aya's timing off)
 // - everyayah.com: the first aya of every Hafs reciter played aya by aya (HAFS_VOICES in app.js)
-// - the Hafs page fonts, the word-by-word audio, the speech models' site, Quranpedia
+// - the word-by-word audio, the speech models' site, Quranpedia
+// - and, in the repository, all 604 Hafs page fonts in fonts/qcf/
 import { readFileSync, readdirSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url), read = f => readFileSync(new URL(f, root), 'utf8');
@@ -16,7 +17,6 @@ for (const f of readdirSync(new URL('data/audio/', root))) {
 const ev = app.match(/const EVERYAYAH = '([^']+)'/)[1];
 const voices = app.slice(app.indexOf('const HAFS_VOICES = ['), app.indexOf('];', app.indexOf('const HAFS_VOICES = [')));
 for (const [, id, folder] of voices.matchAll(/\['([\w-]+)', '[^']*', '[^']*', '([^']+)'/g)) checks.push({ what: `everyayah ${id}`, url: `${ev}${folder}/001001.mp3` });
-checks.push({ what: 'Hafs page font', url: app.match(/const QCF_BASE = '([^']+)'/)[1] + 'p1.woff2' });
 checks.push({ what: 'word audio', url: app.match(/const WORD_AUDIO = '([^']+)'/)[1] + '001_001_001.mp3' });
 checks.push({ what: 'speech models', url: read('mu.js').match(/const BASE = '([^']+)'/)[1] });
 checks.push({ what: 'Quranpedia', url: 'https://quranpedia.net/' });
@@ -41,6 +41,9 @@ async function one(c) {
   }
 }
 const bad = [];
+// the page fonts are the app's own copy (fonts/qcf/, not another site's): all 604 there
+const fonts = new Set(readdirSync(new URL('fonts/qcf/', root)));
+for (let p = 1; p <= 604; p++) if (!fonts.has(`p${p}.woff2`)) bad.push(`Hafs page font p${p}.woff2 missing from fonts/qcf/`);
 for (let i = 0; i < checks.length; i += 6) (await Promise.all(checks.slice(i, i + 6).map(one))).forEach(x => x && bad.push(x));
 console.log(`${checks.length - bad.length} of ${checks.length} sources answer as expected`);
 if (bad.length) { console.log('\n' + bad.join('\n')); process.exit(1); }
