@@ -40,8 +40,11 @@ const Hadith = (() => {
   const nKitab = n => n <= 10 ? `${ar(n)} كتب` : `${ar(n)} كتابًا`;
   const nTimes = n => n === 1 ? 'مرة' : n === 2 ? 'مرتين' : n <= 10 ? `${ar(n)} مرات` : `${ar(n)} مرة`;
   // a narrator's standing (Ibn Hajar's twelve grades, rank 1–12): its colour
-  const RK = k => k === 1 ? 'sh' : k <= 3 ? 'th' : k <= 5 ? 'sd' : k <= 7 ? 'mq' : k <= 9 ? 'dh' : k ? 'mt' : 'gap';
-  const RK_NAME = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول أو مجهول الحال', dh: 'ضعيف أو مجهول', mt: 'متروك أو متهم', gap: 'انقطاع في الإسناد' };
+  // the source's placeholders are not narrators (it gives them grade 12, «متروك»): where the author
+  // dropped the start of the chain (تعليق), a break (انقطاع، إرسال), a narrator left unnamed (مبهم)
+  const NOT_RAWI = { 30000: 'gap', 30001: 'tq', 30002: 'gap', 1131: 'mb' };
+  const RK = (k, id) => NOT_RAWI[id] || (k === 1 ? 'sh' : k <= 3 ? 'th' : k <= 5 ? 'sd' : k <= 7 ? 'mq' : k <= 9 ? 'dh' : k ? 'mt' : 'gap');
+  const RK_NAME = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول أو مجهول الحال', dh: 'ضعيف أو مجهول', mt: 'متروك أو متهم', gap: 'انقطاع في الإسناد', tq: 'ليس راويًا: هنا حذف المصنِّف أول الإسناد (تعليق)، فلا حكم عليه', mb: 'راوٍ لم يُسمَّ في الإسناد، فلا يُعرف حاله' };
   // Ibn Hajar's generations (Taqrib al-Tahdhib)
   const TB = ['', 'الصحابة', 'كبار التابعين', 'الطبقة الوسطى من التابعين', 'طبقة تلي الوسطى من التابعين', 'الطبقة الصغرى من التابعين',
     'طبقة عاصروا الخامسة ولم يثبت لهم لقاء الصحابة', 'كبار أتباع التابعين', 'الطبقة الوسطى من أتباع التابعين', 'الطبقة الصغرى من أتباع التابعين',
@@ -338,6 +341,7 @@ const Hadith = (() => {
     },
     async rawi({ id }) {
       const r = await rawi(id);
+      if (r) r.id = id;
       if (!r) return bar('الراوي') + '<div class="empty"><b>لا ترجمة له هنا</b>لم تُذكر له ترجمة في المصدر.</div>';
       return bar('ترجمة الراوي') + rawiHTML(r);
     },
@@ -407,7 +411,7 @@ const Hadith = (() => {
       if (m.s < at) continue;
       out += tidy(esc(h.t.slice(at, m.s)));
       const t = h.t.slice(m.s, m.e);
-      if (m.k === 'r') out += `<button class="hd-rw r-${RK(names[m.id]?.[1] ?? 0)}" data-hd-rawi="${m.id}">${esc(t)}</button>`;
+      if (m.k === 'r') out += `<button class="hd-rw r-${RK(names[m.id]?.[1] ?? 0, m.id)}" data-hd-rawi="${m.id}">${esc(t)}</button>`;
       else {
         const q = esc(h.t.slice(m.s, m.rs ?? m.e).trim()).replace(/\{\s*(\d+)\s*\}/g, (_, n) => `<i class="hd-an">${ar(n)}</i>`);
         const ai = m.ai != null && typeof R !== 'undefined' && R?.fromHafs ? R.fromHafs[m.ai] : null;
@@ -436,11 +440,11 @@ const Hadith = (() => {
       ${tags.length ? `<span class="hd-tags">${tags.join('')}</span>` : ''}</div>`;
   }
   // the chain, down the page: the author at the top, each narrator with his standing, the Prophet ﷺ at the end
-  const RK_WORD = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول', dh: 'ضعيف', mt: 'متروك', gap: 'انقطاع' };
+  const RK_WORD = { sh: 'صحابي', th: 'ثقة', sd: 'صدوق', mq: 'مقبول', dh: 'ضعيف', mt: 'متروك', gap: 'انقطاع', tq: 'تعليق', mb: 'مبهم' };
   function chainHTML(c, names, h) {
     const end = h.ty == null || h.ty === 0 ? '<li class="hd-nb"><b>النبي ﷺ</b></li>' : '';
     return `<ol class="hd-chain">${c.map((id, i) => {
-      const [n, k] = names[id] || ['', 0], r = RK(k);
+      const [n, k] = names[id] || ['', 0], r = RK(k, id);
       if (k === 0 && /إرسال|انقطاع/.test(n)) return `<li class="r-gap"><span class="hd-cn">${esc(n)}</span><small>انقطاع</small></li>`;
       return `<li class="r-${r}"><button class="hd-cn" data-hd-rawi="${id}">${esc(n)}</button><small>${i ? RK_WORD[r] : 'المصنِّف'}</small></li>`;
     }).join('')}${end}</ol>`;
@@ -496,7 +500,7 @@ const Hadith = (() => {
     const nodes = [], lines = [];
     const walk = (n, parent) => {
       if (n !== root) {
-        const [nm, rk] = names[n.id] || ['', 0], r = RK(rk), leaf = !n.kids.size;
+        const [nm, rk] = names[n.id] || ['', 0], r = RK(rk, n.id), leaf = !n.kids.size;
         nodes.push(`<div class="hd-tn r-${r}${n.own ? ' own' : ''}" style="left:${L(n.x) - NW / 2}px;top:${yOf(n.d)}px">
           <button class="hd-tnb" data-hd-rawi="${n.id}" aria-label="${esc(nm)}"><i class="hd-tc">${esc(initial(nm))}</i><span class="hd-tname">${esc(nm || '—')}</span><small>${leaf ? 'المصنِّف' : RK_WORD[r]}</small></button>
           ${leaf && n.refs.length ? `<span class="hd-trefs">${n.refs.map(x => `<button class="hd-tref${x.own ? ' own' : ''}" data-hd-go="${x.b}:${x.k}:${x.j}">${SHORT[x.b]} ${ar(x.l)}</button>`).join('')}</span>` : ''}</div>`);
@@ -598,13 +602,13 @@ const Hadith = (() => {
 
   // ---------------------------------------------------------------- a narrator
   function rawiHTML(r) {
-    const R_ = RK(r.k), split = t => (t || '').split(/\s*[،,]\s*/).map(x => x.trim()).filter(Boolean);
+    const R_ = RK(r.k, r.id), rated = !NOT_RAWI[r.id], split = t => (t || '').split(/\s*[،,]\s*/).map(x => x.trim()).filter(Boolean);
     const gen = r.k === 1 ? 'من الصحابة رضي الله عنهم' : TB[r.tb] ? `من ${TB[r.tb]}` : '';
     // 1. the head: his name, his generation, three numbers
     const head = `<div class="hd-hero hd-rhero"><span class="hd-hero-ic">${IC.person}</span>
       <b class="hd-hero-name">${esc(r.s)}</b>${gen ? `<span class="hd-hero-s">${gen}</span>` : ''}
       <div class="hd-stats">
-        <div><b>${RK_WORD[R_]}</b><small>${r.k === 1 ? 'عدالته' : 'عند ابن حجر'}</small></div>
+        <div><b>${RK_WORD[R_]}</b><small>${r.k === 1 ? 'عدالته' : rated ? 'عند ابن حجر' : 'في الإسناد'}</small></div>
         <div><b>${r.d ? `${ar(r.d)}هـ` : '—'}</b><small>وفاته</small></div>
         <div><b>${ar(r.n)}</b><small>${r.n > 2 && r.n <= 10 ? 'أحاديث' : 'حديثًا'} في الكتب الثلاثة</small></div>
       </div></div>`;
@@ -612,8 +616,8 @@ const Hadith = (() => {
     const flags = [r.tad && ['موصوف بالتدليس', 'قد يروي عمّن لقيه ما لم يسمعه منه بلفظ محتمل'], r.ikh && ['اختلط أو تغيّر حفظه', 'تُميَّز روايته قبل الاختلاط من روايته بعده']].filter(Boolean);
     const verdict = `<section class="hd-sec"><h3>الحكم عليه</h3><div class="hd-box hd-verdict">
       <p class="hd-v">${esc(r.rk || RK_NAME[R_])}</p>
-      <small class="hd-v-src">${r.k === 1 ? 'الصحابة كلهم عدول' : 'خلاصة ابن حجر في «تقريب التهذيب»'}</small>
-      ${r.k > 1 ? `<div class="hd-scale" aria-label="مرتبته ${ar(r.k)} من ١٢">${Array.from({ length: 12 }, (_, i) => `<i class="${i + 1 === r.k ? 'on' : i + 1 < r.k ? 'up' : ''}"></i>`).join('')}</div>
+      ${rated ? `<small class="hd-v-src">${r.k === 1 ? 'الصحابة كلهم عدول' : 'خلاصة ابن حجر في «تقريب التهذيب»'}</small>` : ''}
+      ${rated && r.k > 1 ? `<div class="hd-scale" aria-label="مرتبته ${ar(r.k)} من ١٢">${Array.from({ length: 12 }, (_, i) => `<i class="${i + 1 === r.k ? 'on' : i + 1 < r.k ? 'up' : ''}"></i>`).join('')}</div>
         <div class="hd-scale-l"><span>أعلى المراتب</span><b>مرتبته ${ar(r.k)} من ١٢</b><span>أدناها</span></div>` : ''}
       ${flags.map(([t, d]) => `<div class="hd-flag">${IC.warn}<span><b>${t}</b><small>${d}</small></span></div>`).join('')}
     </div></section>`;
@@ -644,7 +648,7 @@ const Hadith = (() => {
     const list = (l, key, on) => {
       const max = Math.max(...(l || []).map(x => x[2]), 1);
       return `<div class="hd-box hd-people"${on ? '' : ' hidden'} data-hd-list-of="${key}">${(l || []).map(([id, name, c, k]) => `<button class="hd-prow" data-hd-rawi="${id}">
-        <span class="hd-dot r-${RK(k || 0)}"></span><span class="hd-pn"><b>${esc(name)}</b><small>${RK_WORD[RK(k || 0)]}</small></span>
+        <span class="hd-dot r-${RK(k || 0, id)}"></span><span class="hd-pn"><b>${esc(name)}</b><small>${RK_WORD[RK(k || 0, id)]}</small></span>
         <span class="hd-pc"><i style="width:${Math.round(c / max * 100)}%"></i><small>${nTimes(c)}</small></span></button>`).join('')}</div>`;
     };
     const te = r.te?.length, st = r.st?.length;
@@ -729,7 +733,7 @@ const Hadith = (() => {
     if (r.error) return fail;
     let html = '';
     if (r.rawis?.length) html += `<div class="group-label">الرواة</div><div class="group">${r.rawis.map(([id, n, k, c]) =>
-      `<button class="row" data-hd-rawi="${id}"><span class="num hd-dotn"><i class="hd-dot r-${RK(k)}"></i></span><span class="main"><span class="t">${esc(n)}</span><span class="s">في إسناد ${nHadith(c)}</span></span>${IC.go}</button>`).join('')}</div>`;
+      `<button class="row" data-hd-rawi="${id}"><span class="num hd-dotn"><i class="hd-dot r-${RK(k, id)}"></i></span><span class="main"><span class="t">${esc(n)}</span><span class="s">في إسناد ${nHadith(c)}</span></span>${IC.go}</button>`).join('')}</div>`;
     if (r.hits.length) html += `<div class="group-label">${r.rawis?.length ? 'الأحاديث' : ''}${r.total > r.hits.length ? ` أول ${ar(r.hits.length)} من ${ar(r.total)} نتيجة` : r.total > 2 ? ` (${ar(r.total)} نتيجة)` : ''}</div><div class="group">${r.hits.map(([b, k, j, ns, s]) =>
       `<button class="row hd-hrow" data-hd-go="${b}:${k}:${j}" data-hd-from-q><span class="num hd-bn">${SHORT[b]}${star(ns[0])}</span>
         <span class="main"><span class="s hd-prev">${r.num ? esc(s.slice(0, 160)) : mark(s, q)}</span></span></button>`).join('')}</div>`;

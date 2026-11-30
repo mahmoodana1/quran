@@ -271,7 +271,7 @@ button.hd-cn:active { color: var(--p-ink); }
 .hd-tree .r-sh .hd-tc, .hd-tlegend .r-sh i { color: #fbf6ea; background: var(--p-green); border-color: var(--p-gold); }
 .hd-tree .r-th .hd-tc, .hd-tlegend .r-th i { color: #fbf6ea; background: var(--p-green); border-color: var(--p-green); }
 .hd-tree .r-sd .hd-tc, .hd-tlegend .r-sd i { background: color-mix(in srgb, var(--p-green) 18%, var(--card)); }
-.hd-tree .r-mq .hd-tc, .hd-tlegend .r-mq i { border-color: var(--muted); color: var(--muted); }
+.hd-tree .r-mq .hd-tc, .hd-tree .r-tq .hd-tc, .hd-tree .r-mb .hd-tc, .hd-tlegend .r-mq i { border-color: var(--muted); color: var(--muted); }
 .hd-tree .r-dh .hd-tc, .hd-tlegend .r-dh i { border-color: #c27a2c; color: #a8641f; }
 .hd-tree .r-mt .hd-tc, .hd-tree .r-gap .hd-tc, .hd-tlegend .r-mt i { border-color: var(--danger); color: var(--danger); }
 .hd-tree .hd-tn.own .hd-tc { box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--p-green) 22%, transparent), 0 2px 6px rgba(18, 58, 45, .2); }
@@ -376,7 +376,7 @@ body.desk .hd-tcard { bottom: 12px; }
 .ht-n.r-sh .hd-tc { color: #fbf6ea; background: var(--p-green); border-color: var(--p-gold); }
 .ht-n.r-th .hd-tc { color: #fbf6ea; background: var(--p-green); }
 .ht-n.r-sd .hd-tc { background: color-mix(in srgb, var(--p-green) 18%, var(--card)); }
-.ht-n.r-mq .hd-tc { border-color: var(--muted); color: var(--muted); }
+.ht-n.r-mq .hd-tc, .ht-n.r-tq .hd-tc, .ht-n.r-mb .hd-tc { border-color: var(--muted); color: var(--muted); }
 .ht-n.r-dh .hd-tc { border-color: #c27a2c; color: #a8641f; }
 .ht-n.r-mt .hd-tc, .ht-n.r-gap .hd-tc { border-color: var(--danger); color: var(--danger); }
 :root[data-theme="dark"] .ht-n.r-sh .hd-tc, :root[data-theme="dark"] .ht-n.r-th .hd-tc { color: #f3e6c4; }
@@ -431,7 +431,7 @@ body > .hd-cv { position: fixed; inset: 0; z-index: 48; display: flex; flex-dire
 .hd-cvlg .r-sh i { background: var(--p-green); border-color: var(--p-gold); }
 .hd-cvlg .r-th i { background: var(--p-green); }
 .hd-cvlg .r-sd i { background: color-mix(in srgb, var(--p-green) 18%, var(--card)); }
-.hd-cvlg .r-mq i { border-color: var(--muted); }
+.hd-cvlg .r-mq i, .hd-dot.r-tq, .hd-dot.r-mb { border-color: var(--muted); }
 .hd-cvlg .r-dh i { border-color: #c27a2c; }
 .hd-cvlg .r-mt i { border-color: var(--danger); }
 .hd-cvlg .own i { width: 16px; height: 3px; border: 0; border-radius: 2px; background: var(--p-green); }
