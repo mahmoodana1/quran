@@ -23,7 +23,10 @@ const Sync = (() => {
   };
   const AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:', TOKEN = 'https://securetoken.googleapis.com/v1/token';
   const DOCS = `https://firestore.googleapis.com/v1/projects/${CFG.project}/databases/(default)/documents`;
-  const BIG_AT = 60e3, TOO_BIG = 900e3, PUSH_MS = 4000, AGAIN_MS = 20e3;
+  const BIG_AT = 60e3, TOO_BIG = 900e3, PUSH_MS = 300, AGAIN_MS = 20e3;
+  // the bell: a change sent, a ring in the project's Realtime Database (ping/<uid>: when, and from
+  // which device); every other device signed in and open listens there (EventSource) and syncs at once
+  const BELL = 'https://quran-app-sync-default-rtdb.europe-west1.firebasedatabase.app';
   // what goes with the reader from device to device (not what belongs to the device: the model
   // chosen, the look of this screen, what was open)
   const SYNCED = /^(khatmas|kh\.current|kh\.gone|theme|adhkar|adhkar\.size|adhkar\.more|pray|mu\.pace|mu\.paceT|voice\..+|hd\.read\..+|hd\.saved|hifz\.(?!open$).+|recite\.(?!view$|barUp$|model$|light$|editS$|editFrom$|live\.).+)$/;
@@ -33,6 +36,8 @@ const Sync = (() => {
   const ls = { get: (k, d) => { try { const v = localStorage.getItem('q.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('q.' + k, JSON.stringify(v)); } catch {} } };
   let auth = ls.get('sync.auth', null);   // { uid, email, refresh, id, exp }
   let mt = ls.get('sync.mt', {});         // key -> when it last changed here
+  const dev = ls.get('sync.dev', '') || (() => { const d = crypto.getRandomValues(new Uint32Array(2)).join('-'); ls.set('sync.dev', d); return d; })();
+  let es = null, esT = 0, esWait = 2e3, esOn = false, seen = '', pollT = 0;
   let state = auth ? 'idle' : 'out', err = '', applying = false, running = null, pushT = 0, lastRun = 0, form = null;
 
   // ---- every change of a kept value noted, and sent a moment later
@@ -97,10 +102,10 @@ const Sync = (() => {
   function began() {
     form = null; state = 'idle'; err = ''; paint();
     toast(`دخلت — تُزامَن بياناتك (${auth.email})`, 2600);
-    run();
+    run(); listen();
   }
   function signOut(expired) {
-    auth = null; ls.set('sync.auth', null); clearTimeout(pushT);
+    auth = null; ls.set('sync.auth', null); clearTimeout(pushT); hush();
     state = 'out'; err = expired ? 'انتهت الجلسة — ادخل من جديد' : ''; paint();
   }
 
@@ -142,12 +147,13 @@ const Sync = (() => {
     if (busy()) { later(AGAIN_MS); return Promise.resolve(); }
     state = 'run'; err = ''; paint();
     running = once().then(() => { state = 'idle'; lastRun = Date.now(); ls.set('sync.at', lastRun); },
-      e => { state = auth ? 'fail' : 'out'; err = auth ? (navigator.onLine === false ? 'لا اتصال — تُزامَن حين يعود' : 'تعذّرت المزامنة — نحاول لاحقًا') : err; if (auth) later(60e3); })
+      e => { console.warn('[sync]', e); state = auth ? 'fail' : 'out'; err = auth ? (navigator.onLine === false ? 'لا اتصال — تُزامَن حين يعود' : 'تعذّرت المزامنة — نحاول لاحقًا') : err; if (auth) later(60e3); })
       .then(() => { running = null; paint(); });
     return running;
   }
   async function once(tries = 0) {
     const doc = await api('GET', 'sync/main');
+    if (doc) seen = doc.updateTime;
     const remote = doc ? parse(doc.fields?.s?.stringValue, {}) : {};
     const forced = localStorage.getItem('q.sync.push') === '1'; // (a backup just restored: it is what counts)
     const local = {};
@@ -199,14 +205,17 @@ const Sync = (() => {
 
     if (push) {
       for (const [k, v, t] of bigs) await api('PATCH', bigPath(k), { fields: { v: { stringValue: v }, t: { integerValue: String(t) } } });
+      let w;
       try {
-        await api('PATCH', 'sync/main', { fields: { s: { stringValue: JSON.stringify(next) }, t: { integerValue: String(now) } } },
+        w = await api('PATCH', 'sync/main', { fields: { s: { stringValue: JSON.stringify(next) }, t: { integerValue: String(now) } } },
           doc ? '?currentDocument.updateTime=' + encodeURIComponent(doc.updateTime) : '?currentDocument.exists=false');
       } catch (e) {
         // (another device wrote meanwhile: looked at again, from the start)
         if ((e.status === 400 || e.status === 409 || e.code === 'FAILED_PRECONDITION' || e.code === 'ALREADY_EXISTS') && tries < 3) return once(tries + 1);
         throw e;
       }
+      if (w?.updateTime) seen = w.updateTime;
+      ring(now);
     }
     if (forced) localStorage.removeItem('q.sync.push');
     ls.set('sync.met', auth.uid);
@@ -238,6 +247,45 @@ const Sync = (() => {
       for (const k of keys) if (k.startsWith('voice.')) { delete AS[k.slice(6)]; if (P.ai != null && k === 'voice.' + R.id) showPlayer(); }
       if (panelOpen($('#sheet')) && !$('#q').value.trim() && !$('#syncForm')) { const b = $('#sheetBody'), y = b.scrollTop; renderSheet(); b.scrollTop = y; }
     } finally { applying = false; }
+  }
+
+  // ---- the bell: rung after a change is sent, heard by the other devices open
+  async function ring(t) {
+    try { await fetch(`${BELL}/ping/${auth.uid}.json?auth=${encodeURIComponent(await token())}`, { method: 'PUT', body: JSON.stringify({ t, d: dev }) }); } catch {}
+  }
+  function hush() { clearTimeout(esT); clearTimeout(pollT); pollT = 0; esOn = false; if (es) { es.close(); es = null; } }
+  // (no bell to hear, or not yet: the document looked at every few seconds while the app is in front)
+  function poll() {
+    clearTimeout(pollT); pollT = 0;
+    if (!auth || document.hidden || esOn) return;
+    pollT = setTimeout(async () => {
+      pollT = 0;
+      if (!auth || document.hidden || esOn) return;
+      try { const d = await api('GET', 'sync/main', null, '?mask.fieldPaths=t'); if (d && d.updateTime !== seen && !running) await run(); } catch {}
+      poll();
+    }, 5e3);
+  }
+  async function listen() {
+    if (!auth || document.hidden) return;
+    poll();
+    if (es || typeof EventSource === 'undefined') return;
+    let tk; try { tk = await token(); } catch { return; }
+    if (!auth || es || document.hidden) return;
+    const s = es = new EventSource(`${BELL}/ping/${auth.uid}.json?auth=${encodeURIComponent(tk)}`);
+    let first = true;
+    const heard = e => {
+      if (first) { first = false; return; } // (what was there before: the opening's own sync has it)
+      esWait = 2e3;
+      let d; try { d = JSON.parse(e.data)?.data; } catch {}
+      if (d && d.d !== dev) run();
+    };
+    s.addEventListener('put', heard); s.addEventListener('patch', heard);
+    s.addEventListener('open', () => { esWait = 2e3; esOn = true; clearTimeout(pollT); pollT = 0; });
+    // the session's token run out (an hour), or the stream lost: again, with a fresh one
+    const again = (fresh, ms) => { if (es !== s) return; hush(); if (fresh && auth) auth.exp = 0; esT = setTimeout(listen, ms); poll(); };
+    s.addEventListener('auth_revoked', () => again(true, 500));
+    s.addEventListener('cancel', () => again(true, esWait = Math.min(esWait * 2, 120e3)));
+    s.onerror = () => { if (s.readyState === 2) again(true, esWait = Math.min(esWait * 2, 120e3)); else if (es === s) { esOn = false; poll(); } };
   }
 
   // ---- its card in the settings
@@ -299,11 +347,11 @@ const Sync = (() => {
   // ---- when: as the app opens and comes back to the front, after a change, as it leaves
   document.addEventListener('visibilitychange', () => {
     if (!auth) return;
-    if (document.hidden) { if (pushT) { clearTimeout(pushT); pushT = 0; run(); } }
-    else if (Date.now() - lastRun > AGAIN_MS) run();
+    if (document.hidden) { hush(); if (pushT) { clearTimeout(pushT); pushT = 0; run(); } }
+    else { listen(); if (Date.now() - lastRun > 3e3) run(); }
   });
-  addEventListener('online', () => { if (auth && state === 'fail') run(); });
-  function start() { paint(); back().then(() => { if (auth && !running) run(); }); }
+  addEventListener('online', () => { if (!auth) return; if (state === 'fail') run(); if (!es) { clearTimeout(esT); listen(); } });
+  function start() { paint(); back().then(() => { if (auth && !running) run(); listen(); }); }
 
   return { settingsHTML, onClick, start, run, signedIn: () => !!auth, state: () => state };
 })();
