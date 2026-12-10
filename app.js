@@ -326,16 +326,40 @@ async function loadJSON(url) {
 // resolved once the first page is on the screen (boot): what isn't needed to draw it waits for that
 let firstPainted;
 const firstPaint = new Promise(r => { firstPainted = r; });
-// a tap in the moment before Hafs's texts have come (on a first visit, a second or so after the
-// page is shown; else a few milliseconds): held, and made once they are here, so that nothing
-// acts on a text not there yet
+// what isn't needed to draw the first page (the recitation, الحفظ, the prayer times, the adhkar,
+// the word card, sync…): fetched and run once the page is on the screen (boot), in this order, so
+// a slow phone draws its page without first reading and compiling all of them
+const LATER = ['prayer.js', 'adhkar.js', 'listen.js', 'match.js', 'mu.js', 'recite.js', 'hifz.js', 'word.js', 'install.js', 'sync.js', 'extras.js'];
+let laterDone = false, laterP = null;
+const loadLater = () => laterP ||= (async () => {
+  const list = [...LATER, ...(document.documentElement.classList.contains('dev') ? ['dev.js'] : [])];
+  const one = src => new Promise((res, rej) => {
+    const js = document.createElement('script');
+    js.src = src; js.async = false; // (run in the order asked for, as soon as each is here)
+    js.onload = res; js.onerror = () => { js.remove(); rej(new Error(src)); };
+    document.head.append(js);
+  });
+  let left = list;
+  for (;;) {
+    // (a file that could not be had, asked for again a little later, it and those after it)
+    const got = await Promise.allSettled(left.map(one)), bad = got.findIndex(r => r.status === 'rejected');
+    if (bad < 0) break;
+    left = left.slice(bad);
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  laterDone = true;
+})();
+// a tap in the moment before Hafs's texts and the scripts above have come (on a first visit, a
+// second or so after the page is shown; else a few milliseconds): held, and made once they are
+// here, so that nothing acts on a text or a part of the app not there yet
+const allReady = () => !!R && R.hasText && laterDone;
 addEventListener('click', e => {
-  if (!R || R.hasText || !e.isTrusted) return;
-  const el = e.target.closest('button, a, [data-act], [role=button], label');
+  if (!R || allReady() || !e.isTrusted) return;
+  const el = e.target.closest('button, a, [data-act], [role=button], label, .w, .band');
   if (!el) return;
   e.preventDefault(); e.stopImmediatePropagation();
   toast('لحظة…', 900);
-  R.textReady.then(() => el.click());
+  Promise.all([R.textReady, laterP]).then(() => el.click());
 }, true);
 
 // الحديث (hadith.js, hadith.css): fetched the first time its panel is opened, not with the app
@@ -386,7 +410,10 @@ async function loadRiwaya(id) {
     for (let h = 1; h < d.fromHafs.length; h++) if (d.fromHafs[h] < 0) d.fromHafs[h] = d.fromHafs[h - 1];
     d.suraStart = {};
     d.ayas.forEach((a, i) => { if (!(a[0] in d.suraStart)) d.suraStart[a[0]] = i; });
-    await document.fonts.load(`20px ${d.font}`, 'بسم');
+    // (its own font draws its pages; Hafs's glyph pages have theirs, so its text font, for the
+    // panels, is not waited for and comes once the page is shown)
+    if (d.glyph) firstPaint.then(() => Promise.all([d.textReady, loadLater()])).then(() => document.fonts.load(`20px ${d.font}`, 'بسم')).catch(() => {});
+    else await document.fonts.load(`20px ${d.font}`, 'بسم');
     cache[id] = d;
   }
   return cache[id];
@@ -406,13 +433,17 @@ function ensurePageFont(p) {
   pf.promise = face.load().then(f => {
     document.fonts.add(f);
     measureCtx.font = `100px qcf-p${p}`;
+    const sp = measureCtx.measureText(' ').width;
     pf.widths = R.pages[p - 1].map(ln => {
       if (!Array.isArray(ln) || typeof ln[0] === 'string') return 0;
       const words = ln.flatMap(([, t]) => t.split(' '));
       // glyphs + .04em padding around aya numbers + .03em css gap between
       // items (an aya number and the word before it form one item)
       const items = words.length - words.filter((w, k) => k && w.endsWith('*')).length;
-      return words.reduce((sum, w) => sum + measureCtx.measureText(w.replace('*', '')).width + (w.endsWith('*') ? 4 : 0), 0)
+      const ends = words.filter(w => w.endsWith('*')).length;
+      // (the line measured at once, its spaces taken off: the same as word by word, to a
+      // millionth, in a tenth of the time)
+      return measureCtx.measureText(words.join(' ').replace(/\*/g, '')).width - sp * (words.length - 1) + 4 * ends
         + 3 * (items - 1);
     });
     // every page font has its own metrics: centre the highlight disc on this
@@ -665,6 +696,9 @@ function clearNow() {
   // (a computer's screen: an aya's or a word's card opens beside it, the others keep their place)
   if (S.desk && typeof Desk !== 'undefined') return Desk.place(bars);
   const pg = slots[1]?.firstElementChild, ai = S.act ?? S.focus ?? S.play;
+  // no bar open, and no aya to bring into view: nothing to place, and nothing measured (it laid
+  // the whole page out ahead of time, a slow phone's longest wait as the app opens)
+  if (!bars.length && !(S.landscape && ai != null)) { BARS.forEach(sel => { const b = $(sel); if (b.hidden) delete b.dataset.pin; }); return; }
   let box = null;
   const wel = typeof WordCard !== 'undefined' && WordCard.el();
   if (wel?.isConnected) { const r = wel.getBoundingClientRect(); box = { top: r.top, bottom: r.bottom }; }
@@ -776,7 +810,11 @@ function placeSlots(dx = 0, animate = false) {
 
 function prefetchFonts() {
   const b = base(S.page);
-  for (const d of S.two ? [0, 1, 2, 3, -1, -2, 4, 5] : [0, 1, -1, 2, -2]) ensurePageFont(b + d);
+  // (until the app has all it needs to answer a tap, the pages in sight only: the ones either side
+  // would come in before Hafs's texts and the scripts, on a slow connection seconds before; boot
+  // asks for them once those are here)
+  const near = S.two ? [0, 1, 2, 3, -1, -2, 4, 5] : [0, 1, -1, 2, -2];
+  for (const d of allReady() ? near : near.slice(0, S.two ? 2 : 1)) ensurePageFont(b + d);
 }
 
 // On a computer the pages out of sight (the ones before and after) are drawn a moment later, once
@@ -978,7 +1016,7 @@ wordAudio.addEventListener('error', () => { sayEl?.classList.remove('say'); if (
     const w = e.target.closest('.w');
     clearTimeout(pressT);
     // a long press on a word: its card (not while reciting)
-    if (w && !w.classList.contains('end') && !Recite.active()) {
+    if (w && !w.classList.contains('end') && allReady() && !Recite.active()) {
       pressT = setTimeout(() => { pressed = true; haptic(8); WordCard.open(w); }, 420);
     }
   });
@@ -4012,7 +4050,9 @@ $('#doneLater').onclick = () => hide($('#done'));
     const pf = pageFonts[S.page]?.promise;
     await Promise.race([pf, new Promise(r => setTimeout(r, 1500))]).catch(() => {});
     firstPainted();
-    await R.textReady;
+    loadLater();
+    await Promise.all([R.textReady, laterP]);
+    prefetchFonts(); // (now the pages either side too)
     Recite.restore(); // a session cut off by a reload
     restoreUI();      // and what was open
     Recite.prepResume(); // a recitation being prepared when an update was applied

@@ -50,6 +50,10 @@ test('the service worker caches files that exist, and the page loads them', () =
     // downloaded for anyone else, so not in the shell)
     if (!f.startsWith('http') && f !== 'dev.js') assert.ok(shell.includes(f), `${f} not cached by sw.js`);
   }
+  // and the scripts app.js runs once the first page is shown (LATER)
+  const later = JSON.parse(read('app.js').match(/const LATER = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
+  assert.ok(later.includes('recite.js'));
+  for (const f of later) assert.ok(existsSync(new URL(f, root)) && shell.includes(f), `${f} not cached by sw.js`);
 });
 
 test('surah info and causes of revelation', () => {
@@ -73,6 +77,9 @@ test("index.html's first script asks for the data app.js will (DATA_VERSION), an
   assert.ok(!h.utext && !meta.emlaey, 'the texts are not in the files the first page waits for');
   assert.equal(t.length, h.ayas.length);
   assert.equal(e.length, meta.hafs.length);
+  // the pages it asks the surahs' names font for: those with a surah's heading or basmala
+  const sb = read('index.html').match(/var SB = '([\d,]+)';/)?.[1];
+  assert.equal(sb, h.pages.flatMap((p, i) => p.some(l => Array.isArray(l) && (l[0] === 'H' || l[0] === 'B')) ? [i + 1] : []).join(','));
 });
 
 test('الحديث: every kitab has its parts, each hadith its text, the names its chains need, the narrators their cards', () => {

@@ -335,7 +335,7 @@ const Desk = (() => {
     vp.addEventListener('pointerdown', e => { at = { x: e.clientX, y: e.clientY, t: performance.now(), el: e.target.closest?.('.w, .band') || null }; }, true);
     const hover = ai => { if (S.hover === ai) return; S.hover = ai; drawBands(slots[1]); };
     vp.addEventListener('mouseover', e => {
-      if (!on) return;
+      if (!on || !allReady()) return;
       const w = e.target.closest?.('.w[data-a]');
       if (w) hover(Recite.active() ? null : +w.dataset.a);
       else if (!e.target.closest?.('.lines')) hover(null);
@@ -343,11 +343,11 @@ const Desk = (() => {
     vp.addEventListener('mouseleave', () => hover(null));
     vp.addEventListener('dblclick', e => {
       const w = e.target.closest?.('.w:not(.end)');
-      if (on && w && !Recite.active()) { at = { x: e.clientX, y: e.clientY, t: performance.now(), el: w }; WordCard.open(w); }
+      if (on && w && allReady() && !Recite.active()) { at = { x: e.clientX, y: e.clientY, t: performance.now(), el: w }; WordCard.open(w); }
     });
     vp.addEventListener('contextmenu', e => {
       const w = e.target.closest?.('.w[data-a]');
-      if (!on || !w || Recite.active() || !$('#tafsir').hidden) return;
+      if (!on || !w || !allReady() || Recite.active() || !$('#tafsir').hidden) return;
       $('#ayaBar')._key = null;
       openActions(+w.dataset.a);
     });
@@ -436,7 +436,7 @@ const Desk = (() => {
   });
   addEventListener('blur', () => { if (spaceHeld) { spaceHeld = false; Recite.holdEnd(); } });
   function keys(e) {
-    if (!on || !R || e.defaultPrevented) return;
+    if (!on || !allReady() || e.defaultPrevented) return; // (and the scripts after the first page: app.js, LATER)
     const t = e.target, typing = t.closest?.('input, textarea, select, [contenteditable]');
     const k = e.key, mod = e.ctrlKey || e.metaKey;
     if (mod && (k === 'k' || k === 'K' || k === 'f' || k === 'F') && !e.altKey) { e.preventDefault(); focusSearch(); return; }
