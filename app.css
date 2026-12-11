@@ -3344,19 +3344,13 @@ body.desk .hz-foot { bottom: 0; }
 
 /* the surah to recite, switched in place */
 .tq-sw { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-/* the server's card (recite.js srvCardHTML): connected or not, and the day's 2 hours as a bar */
-.tq-srv { margin-top: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line, rgba(127,127,127,.2)); }
-.tq-srv-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tq-srv-st { font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; }
-.tq-srv-st.off { color: var(--danger); }
-.tq-srv-st.off .rec-dot { background: var(--danger); animation: none; }
-.tq-srv-st.wait .rec-dot { background: var(--muted); animation: none; }
-.tq-srv-n { font-size: 17px; font-variant-numeric: tabular-nums; }
-.tq-srv-n.low { color: var(--danger); }
-.tq-srv-bar { height: 6px; border-radius: 3px; margin: 8px 0 6px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
-.tq-srv-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ok); transition: width .4s; }
-.tq-srv-bar i.low { background: var(--danger); }
-.tq-srv small { color: var(--muted); font-size: 12.5px; line-height: 1.6; display: block; }
+/* the server's line in the green card (recite.js srvCardHTML): connected, and the day's 2 hours */
+.tq-srv { display: flex; align-items: center; margin-top: 4px; font-size: 12.5px; font-weight: 600; opacity: .9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tq-srv .tq-q { font-weight: 800; margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
+.tq-srv .tq-q.low { color: #ffb4a8; }
+.tq-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; background: #8fe0b0; }
+.tq-dot.off { background: #ffb4a8; }
+.tq-dot.wait { background: currentColor; opacity: .5; }
 .tq-sw select { flex: 1; min-width: 0; font: 700 15px var(--ui); color: var(--ink); padding: 10px 12px; border-radius: 12px; border: 1px solid var(--p-rule); background: var(--surface); -webkit-appearance: none; appearance: none; text-align: center; }
 .tq-sw button { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--p-rule); color: var(--p-ink); }
 .tq-sw button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }

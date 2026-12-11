@@ -186,19 +186,13 @@ const Recite = (() => {
   // the card in the tasmee panel: connected or not, and the 2 hours as a bar (Mu.srvAsk when opened)
   function srvCardHTML() {
     if (!SRV()) return '';
-    return `<div class="tq-srv" id="tqSrv" role="status">${srvCardIn()}</div>`;
+    return `<span class="tq-srv" id="tqSrv" role="status">${srvCardIn()}</span>`;
   }
   function srvCardIn() {
-    const q = Mu.quota(), st = Mu.srvState(), on = Mu.onServer();
-    const lim = q?.limit || 7200, left = q ? q.left : null, pct = left == null ? 100 : Math.round(left / lim * 100);
-    const state = on ? ['on', 'متصل بالخادم'] : !st ? ['wait', 'يتحقق…'] : st.ok ? ['on', 'الخادم جاهز'] : ['off', 'الخادم غير متاح'];
-    const note = st && !st.ok && !on ? (deviceOk() ? 'لا اتصال بالخادم الآن، فيعمل التسميع على جهازك' : 'تأكد من اتصالك بالإنترنت')
-      : left != null && left <= 0 ? (st?.prioBusy ? 'انتهت ساعتاك اليوم، ويقرأ الآن غيرك ممن بقي له وقت، فهو أولى: تنتظر حتى يفرغ' + (deviceOk() ? ' أو تقرأ على جهازك' : '') : 'انتهت ساعتاك اليوم. تقرأ ما دام لا يقرأ غيرك، فمن بقي له وقت أولى منك')
-      : 'لك ساعتان يوميًا بالأولوية، وتتجدد كل يوم';
-    return `<div class="tq-srv-h"><span class="tq-srv-st ${state[0]}"><i class="rec-dot"></i>${state[1]}</span>
-        <b class="tq-srv-n${left != null && left < 600 ? ' low' : ''}">${left != null && left <= 0 ? 'انتهى وقتك' : `بقي ${left == null ? '٢:٠٠ س' : hm(left)}`}</b></div>
-      <div class="tq-srv-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, pct))}%"${left != null && left < 600 ? ' class="low"' : ''}></i></div>
-      <small>${note}</small>`;
+    const q = Mu.quota(), st = Mu.srvState(), on = Mu.onServer(), left = q ? q.left : null;
+    const [k, t] = on ? ['on', 'متصل بالخادم'] : !st ? ['wait', 'الخادم'] : st.ok ? ['on', 'الخادم جاهز'] : ['off', 'الخادم غير متاح'];
+    const rest = k === 'off' ? '' : left == null ? 'ساعتان يوميًا' : left <= 0 ? (st?.prioBusy ? 'انتهى وقتك · يقرأ غيرك الآن' : 'انتهت ساعتاك اليوم') : `بقي ${hm(left)} من ساعتين`;
+    return `<span class="tq-dot ${k}"></span>${t}${rest ? ` · <span class="tq-q${left != null && left < 600 ? ' low' : ''}">${rest}</span>` : ''}`;
   }
   const srvCardPaint = () => { const c = $('#tqSrv'); if (c) c.innerHTML = srvCardIn(); };
   Mu.onQuota(q => {
@@ -2793,14 +2787,13 @@ const Recite = (() => {
       ${weekHTML()}
       <button class="tq-go" data-rc-resume><span class="tq-go-i">${MIC}</span>
         <span class="tq-go-t"><b>${fresh ? 'ابدأ التسميع' : 'سمّع الآن'}</b><small>${fresh ? 'اقرأ من حفظك والتطبيق يتابعك' : `تابع من ${ayaLabel(at)}`}</small>
-        <span class="tq-go-v" style="font-family:${R.font}">${esc(ayaTokens(at).slice(0, 5).join(' '))} …</span></span>${ICONS.go}</button>
+        <span class="tq-go-v" style="font-family:${R.font}">${esc(ayaTokens(at).slice(0, 5).join(' '))} …</span>${MU() && !manual ? srvCardHTML() : ''}</span>${ICONS.go}</button>
       <div class="tq-sw" role="group" aria-label="السورة">
         <button data-rc-sw="${R.ayas[at][0] - 1}" aria-label="السورة السابقة"${R.ayas[at][0] <= 1 ? ' disabled' : ''}>${ICONS.go.replace('M15 6l-6 6 6 6', 'M9 6l6 6-6 6')}</button>
         <select data-rc-sws aria-label="اختر سورة">${META.suras.map((x, i) => sizes[i + 1] ? `<option value="${i + 1}"${i + 1 === R.ayas[at][0] ? ' selected' : ''}>${x[0]}${got[i + 1] ? (got[i + 1] >= sizes[i + 1] ? ' ✓' : ` · ${ar(got[i + 1])}/${ar(sizes[i + 1])}`) : ''}</option>` : '').join('')}</select>
         <button data-rc-sw="${R.ayas[at][0] + 1}" aria-label="السورة التالية"${R.ayas[at][0] >= 114 ? ' disabled' : ''}>${ICONS.go}</button>
         <button class="tq-sw0" data-rc-sw0="${R.ayas[at][0]}">من أولها</button>
       </div>
-      ${MU() && !manual ? srvCardHTML() : ''}
       <div class="tq-quick">
         <button data-rc-view="test">${ICONS.test}<span>اختبرني</span></button>
         <button data-rc-find>${ICONS.find}<span>ابحث بصوتك</span></button>
