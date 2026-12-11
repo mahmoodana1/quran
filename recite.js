@@ -38,6 +38,9 @@ const Recite = (() => {
   // (the tasmee without the microphone the default for everyone from 2026-11-26: once, on every
   // phone; the microphone can be chosen again, where the phone is strong enough: power())
   if (!store.get('recite.manualDef', false)) { store.set('recite.manual', true); store.set('recite.manualDef', true); }
+  // (and the microphone's the default again from 2026-12-11, once, on every phone: the model reads on the
+  // server now, so any phone follows a reading word by word; «بلا ميكروفون» can still be chosen)
+  if (!store.get('recite.micDef', false)) { store.set('recite.manual', false); store.set('recite.micDef', true); }
   const MU_NAMES = { 's8-cpu': 'المتدفّق · ٨ بت · المعالج', 'q8-cpu': '٨ بت · المعالج', 'q8-gpu': '٨ بت · المعالج الرسومي', 'fp16-gpu': '١٦ بت · المعالج الرسومي', 'q4-cpu': '٤ بت · المعالج', 'q4-gpu': '٤ بت · المعالج الرسومي' };
   const ready = () => MU() ? Mu.ready() : Listen.ready();
   // all a recitation needs, done (prep): no update waiting, the microphone allowed, the
@@ -156,7 +159,8 @@ const Recite = (() => {
     const at = store.get('mu.killsAt', []), since = Date.now() - KILL_DAYS * 864e5;
     return (Array.isArray(at) ? at : []).filter(t => t > since).length;
   }
-  function slow() {
+  function slow(device = false) {
+    if (!device && SRV()) return null; // (read on the server: the phone only listens)
     const mem = navigator.deviceMemory, cores = navigator.hardwareConcurrency;
     if (mem != null && mem <= 3) return 'ذاكرة هذا الهاتف قليلة';
     if (cores != null && cores <= 2) return 'معالج هذا الهاتف ضعيف';
@@ -165,6 +169,74 @@ const Recite = (() => {
     if (recentKills() >= 2) return 'أُغلق التطبيق أكثر من مرة أثناء التسميع بالميكروفون';
     return null;
   }
+  // ---- the server (Mu.where(): 'server', the default, or 'device'). Each reader has 2 hours a day
+  // there with priority; the time left is shown in the bar, on the preparation screen and in the
+  // settings. Past it, they read there while nobody within theirs is; else they wait (the server is
+  // asked again every few seconds, and the session starts by itself), or read on the phone, offered
+  // only where the phone can (deviceOk)
+  const SRV = () => MU() && Mu.where() === 'server';
+  const deviceOk = () => !slow(true);
+  const hm = s => { const m = Math.ceil(s / 60), h = Math.floor(m / 60); return h ? `${ar(h)}:${ar(String(m % 60).padStart(2, '0'))} س` : `${ar(m)} د`; };
+  function quotaText(long) {
+    const q = Mu.quota();
+    if (!q) return long ? 'ساعتان يوميًا لك بالأولوية' : '';
+    if (q.left <= 0) return long ? 'انتهت ساعتاك اليوم — تقرأ ما دام لا يقرأ غيرك، فمن بقي له وقت أولى منك' : 'انتهى وقتك اليوم';
+    return long ? `بقي لك اليوم ${hm(q.left)} من ساعتين` : `بقي ${hm(q.left)}`;
+  }
+  Mu.onQuota(q => {
+    if (G) paintBar();
+    if (!q) return;
+    const day = new Date().toDateString();
+    if (q.left > 0 && q.left <= 600 && store.get('mu.qWarn10') !== day) { store.set('mu.qWarn10', day); toast(`بقي من وقتك على الخادم اليوم ${hm(q.left)}`, 3500); }
+    if (q.left <= 0 && store.get('mu.qWarn0') !== day) { store.set('mu.qWarn0', day); toast('انتهت ساعتاك على الخادم اليوم. تكمل قراءتك، لكن إن كان غيرك يقرأ فهو أولى وتنتظر', 5500); }
+  });
+  // (the countdown in the bar, between the server's word on it)
+  setInterval(() => { if (G?.run && SRV() && Mu.onServer()) paintBar(); }, 30e3);
+  let waitT = 0;
+  // the server can't take the reader now (Mu.load's error: wait 'prio' / 'full', or down)
+  function serverTrouble(e, then, intent, after) {
+    clearTimeout(waitT);
+    const run = prepRun, live = () => run === prepRun;
+    const dev = () => { clearTimeout(waitT); prepRun++; hide($('#recPrep')); Mu.via('device'); withModel(then, intent); };
+    $('#rpDev').hidden = !deviceOk();
+    $('#rpDev').onclick = dev;
+    if (e.wait) {
+      $('#rpLead').textContent = e.wait === 'prio'
+        ? 'انتهت ساعتاك على الخادم اليوم، ويقرأ الآن غيرك ممن بقي لهم وقت، فهم أولى. ننتظر حتى يفرغ ونبدأ وحدنا.'
+        : 'الخادم مشغول الآن بقرّاء كثيرين. ننتظر حتى يفرغ مكان ونبدأ وحدنا.';
+      prepStep('model', 'doing', deviceOk() ? 'ننتظر… أو اقرأ على جهازك الآن' : 'ننتظر…');
+      $('#rpGo').hidden = true;
+      reveal();
+      const again = async () => {
+        if (!live() || $('#recPrep').hidden) return;
+        try { await Mu.load(); }
+        catch (e2) { if (!live()) return; if (e2.wait) { waitT = setTimeout(again, 4000); return; } serverTrouble(e2, then, intent, after); return; }
+        if (live()) prep(then, intent, after);
+      };
+      waitT = setTimeout(again, 4000);
+      return;
+    }
+    // out of reach (no internet, or the server down): the phone at once, if it can and has the model
+    const fail = () => {
+      prepStep('model', 'fail', 'تعذّر الاتصال بالخادم — تأكد من اتصالك بالإنترنت ثم أعد المحاولة' + (deviceOk() ? '، أو اقرأ على جهازك' : ''));
+      ask('أعد المحاولة', () => prep(then, intent, after));
+    };
+    if (!deviceOk()) { fail(); return; }
+    Mu.via('device');
+    Mu.saved().then(have => {
+      Mu.via(null);
+      if (!live()) return;
+      if (have) { toast('الخادم غير متاح الآن، فنقرأ على جهازك', 3000); dev(); } else fail();
+    }, fail);
+  }
+  // the server made the reader give way (or was lost) during a session: paused, and the same screen
+  function serverLost() {
+    if (F) stopFind();
+    const g = G;
+    if (g?.run) pause();
+    withModel(() => { if (g && G === g && !g.run && !g.done) resume(); }, {});
+  }
+  Mu.busy(serverLost);
   // true when the way is open (a phone that looks fine, or the reader agreed once); else the
   // warning is shown, and then() follows once the reader taps «تابع»
   function power(then, intent) {
@@ -188,6 +260,7 @@ const Recite = (() => {
     if (browserFirst(() => withModel(then, intent))) return;
     if (MU()) {
       Mu.prime();
+      if (SRV()) return prep(then, intent); // (nothing to download: the server has the model)
       // every use is checked first (its screen shown only for what takes a while or needs the reader)
       if (!Mu.choice()) { pending = then; paintDl(); show($('#recIntro')); return; }
       if (Mu.ready()) return prep(then, intent);
@@ -209,6 +282,7 @@ const Recite = (() => {
   // the model was loaded again while listening (see Mu.recover): the reading
   // goes on from where it was, or the search starts over
   Mu.lost(err => {
+    if (err?.wait || err?.down) { serverLost(); return; }
     if (err) {
       if (F) stopFind();
       const g = G;
@@ -268,7 +342,7 @@ const Recite = (() => {
     const run = ++prepRun;
     prepThen = then; prepIntent = intent; gate = intent || null;
     ['update', 'mic', 'model', 'warm'].forEach(id => prepStep(id, ''));
-    $('#rpGo').hidden = true; $('#rpManual').hidden = !manualOk(); // (the way on without any of it: there from the first)
+    $('#rpGo').hidden = true; $('#rpDev').hidden = true; clearTimeout(waitT); $('#rpManual').hidden = !manualOk(); // (the way on without any of it: there from the first)
     // (closed more than once: what the reader can do about it; a Xiaomi phone closes apps the soonest, and says where to stop it)
     const again = intent?.killed && store.get('mu.kills', 0) >= 2 ? (XIAOMI
       ? ' ليبقى مفتوحًا على هواتف شاومي وريدمي: أغلق التطبيقات الأخرى، واقفل هذا التطبيق في قائمة التطبيقات الأخيرة (ضغطة مطوّلة عليه ثم القفل)، واجعل «موفّر البطارية» له «بلا قيود» من إعدادات الهاتف ← التطبيقات.'
@@ -344,7 +418,17 @@ const Recite = (() => {
     }
     if (!live()) return;
     prepStep('mic', 'done', 'يعمل');
-    // 3. the model, from the device (chosen before the stream was there: timed again first, once)
+    // 3. the model: on the server (connected to; it may ask the reader to wait), or from the device
+    if (SRV()) {
+      if (!Mu.ready()) {
+        prepStep('model', 'doing', 'نتصل بالخادم…');
+        try { await Promise.all([Mu.load(), Mu.sounds()]); }
+        catch (e) { if (live()) serverTrouble(e, then, intent, after); return; }
+      } else await Mu.sounds();
+      if (!live()) return;
+      if (!Mu.ready()) { modelFail(); return; }
+      prepStep('model', 'done', `على الخادم · ${quotaText(true)}`);
+    } else {
     if (!Mu.ready()) {
       const up = await Mu.upgrade((n, all) => live() && prepStep('model', 'doing', `نختبر أسرع طريقة لجهازك… ${ar(n)} من ${ar(all)}`)).catch(() => null);
       if (!live()) return;
@@ -358,6 +442,7 @@ const Recite = (() => {
     if (!live()) return;
     if (!Mu.ready()) { modelFail(); return; }
     prepStep('model', 'done', `${MU_NAMES[Mu.choice()?.id] || ''} · يعمل`);
+    }
     // 4. prepared for every window it will read (the GPU); nothing to do on a CPU
     if (!Mu.warmed()) {
       prepStep('warm', 'doing', 'يُهيَّأ لقراءتك…');
@@ -380,7 +465,7 @@ const Recite = (() => {
     if (!$('#recPrep').hidden) { await new Promise(r => setTimeout(r, 350)); if (!live()) return; hide($('#recPrep')); }
     then();
   }
-  $('#rpCancel').onclick = () => { prepRun++; clearTimeout(prepT); hide($('#recPrep')); };
+  $('#rpCancel').onclick = () => { prepRun++; clearTimeout(prepT); clearTimeout(waitT); hide($('#recPrep')); };
   $('#rpManual').onclick = () => goManual();
   // the microphone or the model lost with a session under way: said on the same screen, with the
   // ways on (again, or without the microphone)
@@ -1852,6 +1937,9 @@ const Recite = (() => {
       : G.busy ? 'يتعرّف على ما قرأت…' : G.voice ? 'يستمع…' : G.peek ? 'هذه الكلمة التالية' : 'اقرأ، أنا أستمع';
     const bl = blind();
     $('#recSub').textContent = bl ? (G.test ? `اختبار · ${ayaCount(G.ayas.length)}${n ? ' · ' + errs(n) : ''}` : n ? errs(n) : 'تسميع أعمى') : `${ayaLabel(w.ai)}${n ? ' · ' + errs(n) : ''}`;
+    // (on the server: the time left today, always in sight)
+    const q = !G.manual && SRV() && Mu.onServer() && Mu.quota();
+    if (q) { const sp = document.createElement('span'); sp.className = 'rec-q' + (q.left < 600 ? ' low' : ''); sp.textContent = ' · ' + quotaText(); $('#recSub').append(sp); }
     $('#recToggle').classList.toggle('voice', !!G.voice);
     $('#recBar').classList.toggle('paused', !G.run);
     $('#recToggle').classList.toggle('live', G.run && !G.manual);
@@ -2275,7 +2363,7 @@ const Recite = (() => {
   }
 
   // (tajweed: one setting before madd and ghunna were apart; turned off, both start off)
-  const SET_ON = { manual: true, sound: true, tjMadd: store.get('recite.tajweed', true), tjGhunna: store.get('recite.tajweed', true), tjOver: true, lHeavy: true, lNear: true }; // settings on unless turned off
+  const SET_ON = { manual: false, sound: true, tjMadd: store.get('recite.tajweed', true), tjGhunna: store.get('recite.tajweed', true), tjOver: true, lHeavy: true, lNear: true }; // settings on unless turned off
   // how often the words are read (Mu.rate): the same mistakes caught either way
   const RATE_NOTE = {
     auto: 'كل ربع ثانية إن أطاق جهازك، وأقل على الأجهزة البطيئة كي لا تسخن',
@@ -3083,6 +3171,10 @@ const Recite = (() => {
           <span class="rc-chips">${[['fast', 'سريع'], ['exact', 'دقيق']].map(([k, t]) => `<button data-rc-use="${k}"${Listen.which() === k ? ' class="on"' : ''}>${t}</button>`).join('')}</span></div>`}
         ${MU() ? `<div class="row rc-goal"><span class="main"><span class="t">تحديث الكلمات</span><span class="s">${RATE_NOTE[Mu.rate()]}</span></span>
           <span class="rc-chips">${[['auto', 'تلقائي'], ['fast', 'الأسرع'], ['save', 'موفّر']].map(([k, t]) => `<button data-rc-rate="${k}"${Mu.rate() === k ? ' class="on"' : ''}>${t}</button>`).join('')}</span></div>` : ''}
+        ${MU() ? `<div class="row rc-goal"><span class="main"><span class="t">أين يعمل التعرّف</span><span class="s">${store.get('mu.where', 'server') === 'device'
+          ? 'على جهازك: يعمل دون إنترنت بعد تنزيل النموذج، وصوتك لا يغادره'
+          : `على الخادم: أسرع على أغلب الهواتف ولا يُنزَّل شيء. يُرسل صوتك أثناء التسميع فقط ولا يُحفظ · ${quotaText(true)}`}</span></span>
+          <span class="rc-chips">${[['server', 'الخادم'], ['device', 'جهازي']].map(([k, t]) => `<button data-rc-where="${k}"${store.get('mu.where', 'server') === k ? ' class="on"' : ''}>${t}</button>`).join('')}</span></div>` : ''}
         <div class="row rc-model"><span class="main"><span class="t">نموذج التعرّف على التلاوة</span><span class="s" id="rcModelS">…</span></span><span id="rcModelB"></span></div>
         ${MU() ? `<div class="rc-models" id="rcModels"></div>
         <div class="row rc-model" id="rcDiag" hidden><span class="main"><span class="t">تسجيل آخر جلسة</span><span class="s">إن أخطأ التعرّف، شارك هذا التسجيل (آخر ٥ دقائق) لنحسّنه</span></span><button class="rc-not" data-rc-diag>مشاركة</button></div>` : ''}
@@ -3098,7 +3190,7 @@ const Recite = (() => {
       ['<svg viewBox="0 0 24 24"><path d="M4 18h16" stroke-dasharray="2 3"/><path d="M8 13l4-7 4 7"/></svg>', 'المس الكلمة المخطوءة لترى ما سُمِع، أو لتسمعها، أو لتلغي الخطأ إن لم تخطئ.'],
       ['<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', 'بلا ميكروفون (زر الميكروفون أعلى هذه اللوحة أو في شريط التسميع): تقرأ الآية من حفظك ثم تلمس الصفحة لتظهر، وتطيل اللمس لتظهر كلمةً كلمة، وتلمس ما أخطأت فيه لتعلّمه.'],
       ['<svg viewBox="0 0 24 24"><path d="M12 3.5l2.4 5 5.4.6-4 3.7 1.1 5.4L12 15.5l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/></svg>', `تُتقَن الآية بقراءتها صحيحة في ${ar(MASTER_DAYS)} أيام مختلفة، فتخرج من مواضع الضعف.`],
-      ['<svg viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg>', 'يعمل على جهازك دون إنترنت، وصوتك لا يغادره.'],
+      ['<svg viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg>', SRV() ? 'يعمل على خادمنا فيسرع على أي هاتف: يُرسل صوتك أثناء التسميع فقط ولا يُحفظ، ولك ساعتان يوميًا بالأولوية. ولتعمل دون إنترنت اختر «جهازي» في الإعدادات.' : 'يعمل على جهازك دون إنترنت، وصوتك لا يغادره.'],
     ];
     return `<details class="rc-help"${store.get('recite.used', false) ? '' : ' open'}><summary class="row"><span class="main"><span class="t">كيف يعمل التسميع</span></span><svg viewBox="0 0 24 24" class="go"><path d="M14.5 6l-6 6 6 6"/></svg></summary>
       <div class="rc-points">${tips.map(([i, t]) => `<div>${i}<span>${t}</span></div>`).join('')}</div></details>`;
@@ -3385,6 +3477,14 @@ const Recite = (() => {
       renderSheet();
       $('#sheetBody').scrollTop = y;
       return true;
+    }
+    const wh = e.target.closest('[data-rc-where]');
+    if (wh) {
+      Mu.setWhere(wh.dataset.rcWhere);
+      const y = $('#sheetBody').scrollTop;
+      renderSheet();
+      $('#sheetBody').scrollTop = y;
+      return;
     }
     const rt = e.target.closest('[data-rc-rate]');
     if (rt) {

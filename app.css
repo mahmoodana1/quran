@@ -1500,6 +1500,8 @@ body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it
 .rec-hide.on { background: var(--accent); color: var(--on-accent); }
 /* «سريع»: on by itself while reading fast, off when slow, or by hand */
 .rec-fast[hidden] { display: none; }
+.rec-q { white-space: nowrap; }
+.rec-q.low { color: var(--danger); font-weight: 600; }
 @media (max-width: 380px) { #recBar .rec-hide span { display: none; } #recBar .rec-hide { padding: 0 9px; } }
 /* ending the session: a word and a stop square, in the colour of mistakes, beside «إخفاء» */
 .rec-stop {

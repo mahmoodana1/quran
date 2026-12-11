@@ -16,6 +16,50 @@ const RAW_MIC = { channelCount: 1, echoCancellation: false, noiseSuppression: fa
 // KB, and the fastest is the one offered.
 const Mu = (() => {
   const BASE = 'https://mahmoodana1.github.io/quran-models/';
+  // ---- on the server (server/server.mjs, an Oracle VM): the same model, the same worker, run there, so a
+  // phone that would read slowly (or not at all) reads as fast as any. The default; 'device' in the
+  // settings reads on the phone as before. Each reader has 2 hours a day with priority (the server's
+  // count, shown as it goes: quota()); past them, they wait while someone within theirs is reading, or
+  // read on their phone if it can (recite.js)
+  const SERVER = store.get('mu.server', null) || 'wss://129-159-129-114.sslip.io/v1'; // (mu.server: a test server, by hand)
+  let via = null; // this opening only: 'device' when the server couldn't take the reader
+  const where = () => via || (store.get('mu.where', 'server') === 'device' ? 'device' : 'server');
+  const sid = () => {
+    let id = store.get('mu.sid', null);
+    if (!id) { id = (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set('mu.sid', id); }
+    return id;
+  };
+  let quota = null; // { left, limit, at } as the server last said (s)
+  const quotaNow = () => quota && { ...quota, left: Math.max(0, quota.left - (mic && quota.live ? (Date.now() - quota.at) / 1000 : 0)) };
+  let onQuota = null, onBusy = null;
+  // the worker on the server, as a Worker: the same messages, over a WebSocket (audio as 16-bit)
+  class Remote {
+    constructor() {
+      this.q = []; this.onmessage = null; this.onerror = null; this.onclose = null;
+      const ws = this.ws = new WebSocket(SERVER);
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => { ws.send(JSON.stringify({ type: 'hello', id: sid(), v: 1 })); for (const m of this.q) ws.send(m); this.q = []; };
+      ws.onmessage = e => {
+        if (typeof e.data !== 'string') { const x = new Int16Array(e.data), f = new Float32Array(x.length); for (let i = 0; i < x.length; i++) f[i] = x[i] / 32768; this.onmessage?.({ data: { type: 'recording', samples: f } }); return; }
+        let d; try { d = JSON.parse(e.data); } catch { return; }
+        this.onmessage?.({ data: d });
+      };
+      ws.onerror = () => this.onerror?.({ message: 'server unreachable' });
+      ws.onclose = e => { if (!this.gone) this.onclose?.(e); };
+    }
+    postMessage(m) {
+      let out;
+      if (m.type === 'audio') {
+        const x = m.samples, b = new ArrayBuffer(8 + x.length * 2), v = new Int16Array(b, 8);
+        new Float64Array(b, 0, 1)[0] = m.at || now();
+        for (let i = 0; i < x.length; i++) v[i] = Math.max(-1, Math.min(1, x[i])) * 0x7fff;
+        out = b;
+      } else { const { shared: _, ...rest } = m; out = JSON.stringify(rest); }
+      if (this.ws.readyState === 1) this.ws.send(out);
+      else if (this.ws.readyState === 0 && this.q.length < 400) this.q.push(out);
+    }
+    terminate() { this.gone = true; try { this.ws.close(); } catch {} }
+  }
   // s8: the 8-bit model read as a stream (mu-worker.js: each read computes only the newest frames, a
   // third to a half of a window's work, the same text). Its weights are the 8-bit model's own file
   const CANDS = [
@@ -223,6 +267,7 @@ const Mu = (() => {
     } catch {}
   }
 
+  let onServer = false, busyNow = false; // the worker is the server's; it made this reader give way
   let worker = null, ready = false, loading = null, onText = null, onFlushed = null, onRecording = null, shared = null, info = null, onDead = null;
   const MUTE_MS = 3000; // only silence this long, while listening: the microphone is gone
   let fails = 0, onLost = null, warmed = false, onWarm = null, warmDone = null;
@@ -275,19 +320,20 @@ const Mu = (() => {
     if (ready) return Promise.resolve();
     if (loading) return loading;
     return loading = load1(progress).catch(e => {
-      if (!toCpu()) throw e;
+      if (where() === 'server' || !toCpu()) throw e;
       return load1(progress);
     });
   }
   function load1(progress) {
-    const c = cand();
+    const c = where() === 'server' ? CANDS[0] : cand();
     if (!c) return Promise.reject(new Error('no model chosen'));
     // (kept across a reload of the model, as the microphone writes into it)
     if (!shared) shared = self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined'
       ? { ring: new Float32Array(new SharedArrayBuffer(4 * 16000 * 30)), meta: new Int32Array(new SharedArrayBuffer(4)), time: new Float64Array(new SharedArrayBuffer(8)) }
       : null;
     return loading = new Promise((resolve, reject) => {
-      worker = new Worker('mu-worker.js', { type: 'module' });
+      onServer = where() === 'server';
+      worker = onServer ? new Remote() : new Worker('mu-worker.js', { type: 'module' });
       // nothing at all from the worker for this long while loading: it hangs (a phone's GPU, or
       // short of memory), and is given up rather than leave the reader waiting
       let stall;
@@ -295,6 +341,14 @@ const Mu = (() => {
       wait();
       worker.onmessage = ({ data: d }) => {
         wait();
+        // (the server: whether it takes this reader now, their time left, made to give way)
+        if (d.type === 'welcome') {
+          quota = { left: d.left, limit: d.limit, at: Date.now() }; onQuota?.(quotaNow());
+          if (d.wait) { clearTimeout(stall); reset(); reject(Object.assign(new Error('server: wait'), { wait: d.why || 'full' })); }
+          return;
+        }
+        if (d.type === 'quota') { quota = { left: d.left, limit: d.limit, at: Date.now(), live: true }; onQuota?.(quotaNow()); return; }
+        if (d.type === 'busy') { busy(d.why); return; }
         if (d.type === 'progress') progress?.(d.loaded / d.total);
         if (d.type === 'ready') { ready = true; info = d; resolve(); }
         if (d.type === 'warmed') { onWarm?.(d.done / d.total); if (d.done === d.total) { warmed = true; const f = warmDone; warmDone = null; f?.(); } }
@@ -309,8 +363,10 @@ const Mu = (() => {
           if (++fails >= 3) recover();
         }
       };
-      worker.onerror = e => { if (!ready) { clearTimeout(stall); reset(); reject(new Error(e.message || 'worker failed')); } };
-      worker.postMessage({ type: 'load', variant: c.variant, ep: c.ep, stream: c.stream, threads: threads(), shared });
+      worker.onerror = e => { if (!ready) { clearTimeout(stall); reset(); reject(Object.assign(new Error(e.message || 'worker failed'), { down: onServer })); } };
+      // (the server gone while reading: loaded again, as when a phone's GPU is lost: recover())
+      if (onServer) worker.onclose = () => { if (!ready) { clearTimeout(stall); reset(); reject(Object.assign(new Error('server closed'), { down: true })); } else if (!busyNow) recover(); };
+      worker.postMessage({ type: 'load', variant: c.variant, ep: c.ep, stream: c.stream, threads: threads(), shared: onServer ? null : shared });
       worker.postMessage({ type: 'rate', rate: rateNow() });
     });
   }
@@ -329,6 +385,18 @@ const Mu = (() => {
     }, IDLE_MS);
   });
 
+  // the server made this reader give way (past their 2 hours, someone within theirs reading; or full):
+  // listening stops, the page is told (it waits, or reads on the phone)
+  function busy(why) {
+    busyNow = true;
+    const m = mic;
+    mic = null;
+    if (m) { m.on = false; m.unwatch?.(); release(m); }
+    const f = onFlushed; onFlushed = null; f?.();
+    reset();
+    busyNow = false;
+    onBusy?.(why);
+  }
   // the model stopped working while listening (on phones, the GPU is sometimes
   // taken back): load it again, from the cache, and tell the page (onLost), which
   // goes on from where the reading was
@@ -339,7 +407,7 @@ const Mu = (() => {
     if (m) { m.on = false; m.unwatch?.(); release(m); }
     const f = onFlushed; onFlushed = null; f?.();
     reset();
-    load().then(() => onLost?.(), () => onLost?.(new Error('model lost')));
+    load().then(() => onLost?.(), e => onLost?.(e?.wait || e?.down ? e : new Error('model lost')));
   }
 
   // ---- the microphone, captured on the audio thread (capture.js)
@@ -436,12 +504,13 @@ const Mu = (() => {
     if (!m.on) { stream.getTracks().forEach(t => t.stop()); return; }
     await tapReady;
     const clock0 = now() - actx.currentTime * 1000;
-    const node = new AudioWorkletNode(actx, 'tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { shared, clock0 } });
+    const sh = onServer ? null : shared; // (the server's worker is sent the samples)
+    const node = new AudioWorkletNode(actx, 'tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { shared: sh, clock0 } });
     m.fed = Date.now();
     m.sound = Date.now(); // when sound last came in (not only samples: an unplugged microphone sends silence)
     node.port.onmessage = e => {
       m.fed = Date.now();
-      if (!shared) { const x = e.data.samples; for (let i = 0; i < x.length; i += 7) if (Math.abs(x[i]) > SILENT) { m.sound = Date.now(); break; } loudness(m, x); worker?.postMessage({ type: 'audio', samples: x, at: e.data.at }); }
+      if (!sh) { const x = e.data.samples; for (let i = 0; i < x.length; i += 7) if (Math.abs(x[i]) > SILENT) { m.sound = Date.now(); break; } loudness(m, x); worker?.postMessage({ type: 'audio', samples: x, at: e.data.at }); }
     };
     node.connect(actx.destination); // silent
     const src = actx.createMediaStreamSource(stream);
@@ -813,5 +882,9 @@ const Mu = (() => {
     ready: () => ready, listening: () => !!mic, quiet, pace: () => ({ pace, near: refs ? refs.r.filter((_, i) => paceMask & 1 << i).map(([r]) => r) : [] }), lost: f => { onLost = f; }, sound: () => actx, info: () => info, recording,
     reprobe: () => { store.set('mu.choice', null); reset(); },
     rate, setRate, boost, score, warm, warmed: () => warmed, micCheck, micWhy: () => micErr, toCpu, lighter, room, keepFiles, dead: f => { onDead = f; },
+    // the server: where it reads ('server' | 'device'), this opening's way round it, the time left today
+    where, onServer: () => onServer && ready, via: w => { if (via !== w) { via = w; reset(); } },
+    setWhere: w => { store.set('mu.where', w); via = null; reset(); },
+    quota: quotaNow, onQuota: f => { onQuota = f; }, busy: f => { onBusy = f; },
   };
 })();
