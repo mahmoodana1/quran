@@ -902,8 +902,8 @@ const Recite = (() => {
   // («سريع») is left alone FAST_OWN_MS
   // Not at the start: the first words often run quick (measured 16 two words in, at a usual pace), so
   // none before FAST_START_S of reading and FAST_START_W words, and then only fast for FAST_ON_MS
-  // (and off only slow for FAST_OFF_MS: a reading near the line no longer flickers)
-  const FAST_WIN = 40, FAST_N = 14, FAST_AT = 12, FAST_OFF = 10.5, FAST_ON_MS = 1500, FAST_OFF_MS = 1500, FAST_OWN_MS = 30000;
+  // (and off at once, as soon as the reading slows: what is said then is checked in full, mistakes and all)
+  const FAST_WIN = 40, FAST_N = 14, FAST_AT = 12, FAST_OFF = 10.5, FAST_ON_MS = 1500, FAST_OFF_MS = 0, FAST_OWN_MS = 30000;
   const FAST_START_S = 12, FAST_START_W = 10;
   function speed(g) {
     // (of the final sounds only: the tentative ones, of a glance's short read, run fast and loose)
