@@ -1500,8 +1500,18 @@ body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it
 .rec-hide.on { background: var(--accent); color: var(--on-accent); }
 /* «سريع»: on by itself while reading fast, off when slow, or by hand */
 .rec-fast[hidden] { display: none; }
-.rec-q { white-space: nowrap; }
-.rec-q.low { color: var(--danger); font-weight: 600; }
+/* the server's label over the tasmee bar: connected, and the day's 2 hours (recite.js paintBar) */
+.rec-srv { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  display: flex; align-items: center; gap: 2px; padding: 3px 11px 3px 9px; border-radius: 999px; font-size: 12.5px; line-height: 1.5;
+  background: var(--surface); color: var(--muted); border: .5px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.rec-srv[hidden] { display: none; }
+.rec-srv b { font-weight: 600; color: var(--ink); margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
+.rec-srv.low b { color: var(--danger); }
+/* connected to the server: a small green dot, pulsing gently; amber while connecting */
+.rec-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin: 0 5px 0 3px; vertical-align: 1px; box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent); animation: recDot 2.4s ease-out infinite; }
+.rec-srv.off .rec-dot { background: #d9a400; animation: none; }
+@keyframes recDot { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 5px transparent; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
 @media (max-width: 380px) { #recBar .rec-hide span { display: none; } #recBar .rec-hide { padding: 0 9px; } }
 /* ending the session: a word and a stop square, in the colour of mistakes, beside «إخفاء» */
 .rec-stop {
@@ -3334,6 +3344,19 @@ body.desk .hz-foot { bottom: 0; }
 
 /* the surah to recite, switched in place */
 .tq-sw { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+/* the server's card (recite.js srvCardHTML): connected or not, and the day's 2 hours as a bar */
+.tq-srv { margin-top: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line, rgba(127,127,127,.2)); }
+.tq-srv-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tq-srv-st { font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; }
+.tq-srv-st.off { color: var(--danger); }
+.tq-srv-st.off .rec-dot { background: var(--danger); animation: none; }
+.tq-srv-st.wait .rec-dot { background: var(--muted); animation: none; }
+.tq-srv-n { font-size: 17px; font-variant-numeric: tabular-nums; }
+.tq-srv-n.low { color: var(--danger); }
+.tq-srv-bar { height: 6px; border-radius: 3px; margin: 8px 0 6px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.tq-srv-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ok); transition: width .4s; }
+.tq-srv-bar i.low { background: var(--danger); }
+.tq-srv small { color: var(--muted); font-size: 12.5px; line-height: 1.6; display: block; }
 .tq-sw select { flex: 1; min-width: 0; font: 700 15px var(--ui); color: var(--ink); padding: 10px 12px; border-radius: 12px; border: 1px solid var(--p-rule); background: var(--surface); -webkit-appearance: none; appearance: none; text-align: center; }
 .tq-sw button { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--p-rule); color: var(--p-ink); }
 .tq-sw button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }

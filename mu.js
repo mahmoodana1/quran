@@ -31,7 +31,20 @@ const Mu = (() => {
   };
   let quota = null; // { left, limit, at } as the server last said (s)
   const quotaNow = () => quota && { ...quota, left: Math.max(0, quota.left - (mic && quota.live ? (Date.now() - quota.at) / 1000 : 0)) };
-  let onQuota = null, onBusy = null;
+  let onQuota = null, onBusy = null, onConn = null;
+  // the time left and how busy the server is, asked over HTTPS (no worker taken): for the panel's card.
+  // null when it can't be reached
+  let srvState = null;
+  async function srvAsk() {
+    try {
+      const r = await fetch(SERVER.replace(/^ws/, 'http').replace(/\/v1$/, '') + '/quota?id=' + encodeURIComponent(sid()), { cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
+      const d = await r.json();
+      if (d.left == null) throw 0;
+      if (!(mic && onServer && ready)) quota = { left: d.left, limit: d.limit, at: Date.now() };
+      srvState = { ok: true, prioBusy: !!d.prioBusy, full: !!d.full, at: Date.now() };
+    } catch { srvState = { ok: false, at: Date.now() }; }
+    return srvState;
+  }
   // the worker on the server, as a Worker: the same messages, over a WebSocket (audio as 16-bit)
   class Remote {
     constructor() {
@@ -365,7 +378,8 @@ const Mu = (() => {
       };
       worker.onerror = e => { if (!ready) { clearTimeout(stall); reset(); reject(Object.assign(new Error(e.message || 'worker failed'), { down: onServer })); } };
       // (the server gone while reading: loaded again, as when a phone's GPU is lost: recover())
-      if (onServer) worker.onclose = () => { if (!ready) { clearTimeout(stall); reset(); reject(Object.assign(new Error('server closed'), { down: true })); } else if (!busyNow) recover(); };
+      // (closed when not listening, as after minutes unused: only let go, connected again on the next use)
+      if (onServer) worker.onclose = () => { if (!ready) { clearTimeout(stall); reset(); reject(Object.assign(new Error('server closed'), { down: true })); } else if (busyNow) return; else if (mic) recover(); else { reset(); onConn?.(); } };
       worker.postMessage({ type: 'load', variant: c.variant, ep: c.ep, stream: c.stream, threads: threads(), shared: onServer ? null : shared });
       worker.postMessage({ type: 'rate', rate: rateNow() });
     });
@@ -885,6 +899,6 @@ const Mu = (() => {
     // the server: where it reads ('server' | 'device'), this opening's way round it, the time left today
     where, onServer: () => onServer && ready, via: w => { if (via !== w) { via = w; reset(); } },
     setWhere: w => { store.set('mu.where', w); via = null; reset(); },
-    quota: quotaNow, onQuota: f => { onQuota = f; }, busy: f => { onBusy = f; },
+    quota: quotaNow, srvAsk, srvState: () => srvState, onQuota: f => { onQuota = f; }, busy: f => { onBusy = f; }, conn: f => { onConn = f; },
   };
 })();

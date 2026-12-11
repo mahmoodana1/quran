@@ -46,7 +46,7 @@ const Recite = (() => {
   // all a recitation needs, done (prep): no update waiting, the microphone allowed, the
   // model loaded and prepared for every window it will read
   let micOk = false;
-  const prepared = () => MU() ? Mu.ready() && Mu.warmed() && micOk && !UPD.stale && !UPD.iso : Listen.ready();
+  const prepared = () => MU() ? Mu.ready() && micOk && !UPD.stale && (SRV() ? Mu.onServer() : Mu.warmed() && !UPD.iso) : Listen.ready();
 
   // the session: words in order { ai, p, n (word on its page), wi (word in its aya), of (aya length), nt (normalised) },
   // idx 'page:n' -> word, pos = next word to say, errs[k] = type, gone = mistakes taken back
@@ -183,7 +183,26 @@ const Recite = (() => {
     if (q.left <= 0) return long ? 'انتهت ساعتاك اليوم — تقرأ ما دام لا يقرأ غيرك، فمن بقي له وقت أولى منك' : 'انتهى وقتك اليوم';
     return long ? `بقي لك اليوم ${hm(q.left)} من ساعتين` : `بقي ${hm(q.left)}`;
   }
+  // the card in the tasmee panel: connected or not, and the 2 hours as a bar (Mu.srvAsk when opened)
+  function srvCardHTML() {
+    if (!SRV()) return '';
+    return `<div class="tq-srv" id="tqSrv" role="status">${srvCardIn()}</div>`;
+  }
+  function srvCardIn() {
+    const q = Mu.quota(), st = Mu.srvState(), on = Mu.onServer();
+    const lim = q?.limit || 7200, left = q ? q.left : null, pct = left == null ? 100 : Math.round(left / lim * 100);
+    const state = on ? ['on', 'متصل بالخادم'] : !st ? ['wait', 'يتحقق…'] : st.ok ? ['on', 'الخادم جاهز'] : ['off', 'الخادم غير متاح'];
+    const note = st && !st.ok && !on ? (deviceOk() ? 'لا اتصال بالخادم الآن، فيعمل التسميع على جهازك' : 'تأكد من اتصالك بالإنترنت')
+      : left != null && left <= 0 ? (st?.prioBusy ? 'انتهت ساعتاك اليوم، ويقرأ الآن غيرك ممن بقي له وقت، فهو أولى: تنتظر حتى يفرغ' + (deviceOk() ? ' أو تقرأ على جهازك' : '') : 'انتهت ساعتاك اليوم. تقرأ ما دام لا يقرأ غيرك، فمن بقي له وقت أولى منك')
+      : 'لك ساعتان يوميًا بالأولوية، وتتجدد كل يوم';
+    return `<div class="tq-srv-h"><span class="tq-srv-st ${state[0]}"><i class="rec-dot"></i>${state[1]}</span>
+        <b class="tq-srv-n${left != null && left < 600 ? ' low' : ''}">${left != null && left <= 0 ? 'انتهى وقتك' : `بقي ${left == null ? '٢:٠٠ س' : hm(left)}`}</b></div>
+      <div class="tq-srv-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, pct))}%"${left != null && left < 600 ? ' class="low"' : ''}></i></div>
+      <small>${note}</small>`;
+  }
+  const srvCardPaint = () => { const c = $('#tqSrv'); if (c) c.innerHTML = srvCardIn(); };
   Mu.onQuota(q => {
+    srvCardPaint();
     if (G) paintBar();
     if (!q) return;
     const day = new Date().toDateString();
@@ -198,6 +217,9 @@ const Recite = (() => {
     clearTimeout(waitT);
     const run = prepRun, live = () => run === prepRun;
     const dev = () => { clearTimeout(waitT); prepRun++; hide($('#recPrep')); Mu.via('device'); withModel(then, intent); };
+    // (the way on without the microphone, whatever the server says: there too)
+    if (!gate && intent?.start) gate = intent;
+    $('#rpManual').hidden = !manualOk();
     $('#rpDev').hidden = !deviceOk();
     $('#rpDev').onclick = dev;
     if (e.wait) {
@@ -218,7 +240,9 @@ const Recite = (() => {
     }
     // out of reach (no internet, or the server down): the phone at once, if it can and has the model
     const fail = () => {
-      prepStep('model', 'fail', 'تعذّر الاتصال بالخادم — تأكد من اتصالك بالإنترنت ثم أعد المحاولة' + (deviceOk() ? '، أو اقرأ على جهازك' : ''));
+      prepStep('model', 'fail', (navigator.onLine === false ? 'لا اتصال بالإنترنت' : 'تعذّر الاتصال بالخادم') + ' — تأكد من اتصالك ثم أعد المحاولة، أو تابع بلا ميكروفون' + (deviceOk() ? '، أو اقرأ على جهازك' : ''));
+      $('#rpLead').textContent = 'التعرّف على القراءة يعمل على الخادم، ولا نصل إليه الآن. يمكنك أن تكمل بلا ميكروفون: تقرأ من حفظك ثم تُظهر الآية وتعلّم أخطاءك بنفسك.';
+      $('#rpManual').hidden = !manualOk();
       ask('أعد المحاولة', () => prep(then, intent, after));
     };
     if (!deviceOk()) { fail(); return; }
@@ -237,6 +261,7 @@ const Recite = (() => {
     withModel(() => { if (g && G === g && !g.run && !g.done) resume(); }, {});
   }
   Mu.busy(serverLost);
+  Mu.conn(() => { srvCardPaint(); if (G) paintBar(); });
   // true when the way is open (a phone that looks fine, or the reader agreed once); else the
   // warning is shown, and then() follows once the reader taps «تابع»
   function power(then, intent) {
@@ -342,6 +367,12 @@ const Recite = (() => {
     const run = ++prepRun;
     prepThen = then; prepIntent = intent; gate = intent || null;
     ['update', 'mic', 'model', 'warm'].forEach(id => prepStep(id, ''));
+    // (on the server: nothing of the phone's to test or prepare; the connection made at once, while the
+    // microphone is seen to, and the screen only three steps)
+    const srv = SRV();
+    $('#recPrep [data-rp="warm"]').hidden = srv;
+    $('#recPrep [data-rp="model"] b').textContent = srv ? 'الاتصال بالخادم' : 'نموذج التعرّف';
+    const early = srv && !Mu.ready() ? Promise.all([Mu.load(), Mu.sounds()]).then(() => null, e => e || new Error('server')) : null;
     $('#rpGo').hidden = true; $('#rpDev').hidden = true; clearTimeout(waitT); $('#rpManual').hidden = !manualOk(); // (the way on without any of it: there from the first)
     // (closed more than once: what the reader can do about it; a Xiaomi phone closes apps the soonest, and says where to stop it)
     const again = intent?.killed && store.get('mu.kills', 0) >= 2 ? (XIAOMI
@@ -357,7 +388,7 @@ const Recite = (() => {
     // 1. an update waiting: applied now, the page loaded again, and on from here (prepResume).
     // And on a phone that closed the page while it listened before: a page open a long while is
     // loaded fresh now, before the reading (its memory all free for the model), not during it
-    if (!UPD.stale && !after && (intent?.start || intent?.find) && store.get('mu.kills', 0) && performance.now() > FRESH_MS) {
+    if (!srv && !UPD.stale && !after && (intent?.start || intent?.find) && store.get('mu.kills', 0) && performance.now() > FRESH_MS) {
       prepStep('update', 'doing', 'نُنعش التطبيق قبل أن تبدأ'); reveal();
       await new Promise(r => setTimeout(r, 600));
       if (!live()) return;
@@ -367,7 +398,7 @@ const Recite = (() => {
       setTimeout(() => location.reload(), 200);
       return;
     }
-    if (UPD.stale || (UPD.iso && MU())) {
+    if (UPD.stale || (UPD.iso && MU() && !srv)) {
       prepStep('update', 'doing', UPD.stale ? 'نسخة جديدة جاهزة — تُطبَّق الآن ثم نكمل' : 'نُهيّئ التطبيق للتسميع ثم نكمل'); reveal();
       await new Promise(r => setTimeout(r, 900));
       if (!live()) return;
@@ -419,15 +450,13 @@ const Recite = (() => {
     if (!live()) return;
     prepStep('mic', 'done', 'يعمل');
     // 3. the model: on the server (connected to; it may ask the reader to wait), or from the device
-    if (SRV()) {
-      if (!Mu.ready()) {
-        prepStep('model', 'doing', 'نتصل بالخادم…');
-        try { await Promise.all([Mu.load(), Mu.sounds()]); }
-        catch (e) { if (live()) serverTrouble(e, then, intent, after); return; }
-      } else await Mu.sounds();
+    if (srv) {
+      prepStep('model', 'doing', 'نتصل…');
+      const e = early ? await early : (await Mu.sounds(), Mu.ready() ? null : await Mu.load().then(() => null, e => e));
       if (!live()) return;
+      if (e) { serverTrouble(e, then, intent, after); return; }
       if (!Mu.ready()) { modelFail(); return; }
-      prepStep('model', 'done', `على الخادم · ${quotaText(true)}`);
+      prepStep('model', 'done', `متصل · ${quotaText(true)}`);
     } else {
     if (!Mu.ready()) {
       const up = await Mu.upgrade((n, all) => live() && prepStep('model', 'doing', `نختبر أسرع طريقة لجهازك… ${ar(n)} من ${ar(all)}`)).catch(() => null);
@@ -444,7 +473,7 @@ const Recite = (() => {
     prepStep('model', 'done', `${MU_NAMES[Mu.choice()?.id] || ''} · يعمل`);
     }
     // 4. prepared for every window it will read (the GPU); nothing to do on a CPU
-    if (!Mu.warmed()) {
+    if (!srv && !Mu.warmed()) {
       prepStep('warm', 'doing', 'يُهيَّأ لقراءتك…');
       await Mu.warm(p => live() && prepStep('warm', 'doing', `يُهيَّأ لقراءتك… ${ar(Math.round(p * 100))}٪`));
     }
@@ -1938,8 +1967,14 @@ const Recite = (() => {
     const bl = blind();
     $('#recSub').textContent = bl ? (G.test ? `اختبار · ${ayaCount(G.ayas.length)}${n ? ' · ' + errs(n) : ''}` : n ? errs(n) : 'تسميع أعمى') : `${ayaLabel(w.ai)}${n ? ' · ' + errs(n) : ''}`;
     // (on the server: the time left today, always in sight)
-    const q = !G.manual && SRV() && Mu.onServer() && Mu.quota();
-    if (q) { const sp = document.createElement('span'); sp.className = 'rec-q' + (q.left < 600 ? ' low' : ''); sp.textContent = ' · ' + quotaText(); $('#recSub').append(sp); }
+    // (on the server: a green dot while connected, and the time left today, always in sight)
+    // (in a small label of its own over the bar: the bar has no room for it on a phone)
+    const on = !G.manual && SRV(), q = on && Mu.quota(), sv = $('#recSrv');
+    sv.hidden = !on;
+    if (on) {
+      sv.className = 'rec-srv' + (q && q.left < 600 ? ' low' : '') + (Mu.onServer() ? '' : ' off');
+      sv.innerHTML = `<i class="rec-dot"></i>${Mu.onServer() ? 'متصل بالخادم' : 'يتصل…'}${q ? ` · <b>${q.left <= 0 ? 'انتهت ساعتاك اليوم' : `بقي ${hm(q.left)} من ساعتين`}</b>` : ''}`;
+    }
     $('#recToggle').classList.toggle('voice', !!G.voice);
     $('#recBar').classList.toggle('paused', !G.run);
     $('#recToggle').classList.toggle('live', G.run && !G.manual);
@@ -2765,6 +2800,7 @@ const Recite = (() => {
         <button data-rc-sw="${R.ayas[at][0] + 1}" aria-label="السورة التالية"${R.ayas[at][0] >= 114 ? ' disabled' : ''}>${ICONS.go}</button>
         <button class="tq-sw0" data-rc-sw0="${R.ayas[at][0]}">من أولها</button>
       </div>
+      ${MU() && !manual ? srvCardHTML() : ''}
       <div class="tq-quick">
         <button data-rc-view="test">${ICONS.test}<span>اختبرني</span></button>
         <button data-rc-find>${ICONS.find}<span>ابحث بصوتك</span></button>
@@ -3198,6 +3234,7 @@ const Recite = (() => {
 
   // the model row in the settings, once the panel is on screen
   function mounted() {
+    if ($('#tqSrv')) { srvCardPaint(); Mu.srvAsk().then(srvCardPaint); }
     if (MU()) return paintModels();
     Listen.saved().then(have => {
       const s = $('#rcModelS'), b = $('#rcModelB');

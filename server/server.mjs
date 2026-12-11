@@ -166,6 +166,14 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ readers: sessions.size, waiting: waiting.size, live: [...sessions].filter(s => s.live).length, spare: spare.length, workers: made }));
     return;
   }
+  // a reader's time left today and how busy it is, for the tasmee panel (no worker taken)
+  if (req.url.startsWith('/quota?')) {
+    const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    if (!/^[\w-]{6,64}$/.test(id)) { res.end('{}'); return; }
+    res.end(JSON.stringify({ left: Math.round(left(id)), limit: LIMIT_S, prioBusy: prioActive({}), full: sessions.size >= MAX_WORKERS }));
+    return;
+  }
   res.writeHead(404); res.end();
 });
 const wss = new WebSocketServer({ server, path: '/v1', maxPayload: 4 << 20 });
