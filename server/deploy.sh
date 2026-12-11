@@ -6,7 +6,7 @@
 set -euo pipefail
 HOST=${HOST:-ubuntu@129.159.129.114}
 KEY=${KEY:-$HOME/.ssh/quran-voice}
-NAME=${NAME:-129-159-129-114.sslip.io}
+NAME=${NAME:-129-159-129-114.nip.io,129-159-129-114.sslip.io} # (nip.io first: some providers, Bezeq among them, block sslip.io)
 cd "$(dirname "$0")/.."
 SSH="ssh -i $KEY -o ConnectTimeout=15 $HOST"
 $SSH 'mkdir -p ~/voice/app'
@@ -38,7 +38,7 @@ Environment=NODE_ENV=production
 WantedBy=multi-user.target
 UNIT
 sudo tee /etc/caddy/Caddyfile >/dev/null <<CADDY
-$NAME {
+${NAME//,/, } {
   encode zstd gzip
   reverse_proxy 127.0.0.1:8790
 }

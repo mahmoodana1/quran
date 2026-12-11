@@ -82,8 +82,14 @@ function spawn() {
   w.once('exit', () => { made--; const i = spare.indexOf(w); if (i >= 0) spare.splice(i, 1); fill(); });
   w.postMessage({ type: 'load', variant: 'q8', ep: 'cpu', stream: 's8', threads: 1 });
   w.postMessage({ type: 'rate', rate: 'auto' });
-  w.ready.catch(e => { console.error('worker failed to load', e); w.terminate(); });
+  w.ready.catch(e => { console.error('worker failed to load', e); retire(w); });
   return w;
+}
+// a worker let go: told to end once its model is between runs (prelude.mjs), only forced long after
+function retire(w) {
+  w.removeAllListeners('message');
+  w.postMessage({ type: 'bye' });
+  setTimeout(() => w.terminate(), 20e3).unref();
 }
 function fill() {
   while (spare.length < SPARE && made < MAX_WORKERS + SPARE && sessions.size + spare.length < MAX_WORKERS + SPARE) spare.push(spawn());
@@ -153,7 +159,7 @@ function bump(s, why) {
   s.ws.close(4001, why);
 }
 function release(s) {
-  if (s.worker) { s.worker.terminate(); s.worker = null; }
+  if (s.worker) retire(s.worker), s.worker = null;
   sessions.delete(s); waiting.delete(s);
   fill();
 }

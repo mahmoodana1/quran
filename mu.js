@@ -21,7 +21,12 @@ const Mu = (() => {
   // settings reads on the phone as before. Each reader has 2 hours a day with priority (the server's
   // count, shown as it goes: quota()); past them, they wait while someone within theirs is reading, or
   // read on their phone if it can (recite.js)
-  const SERVER = store.get('mu.server', null) || 'wss://129-159-129-114.sslip.io/v1'; // (mu.server: a test server, by hand)
+  // (two names for the one server: some providers' filters block one, Bezeq's sslip.io; the other
+  // tried when the first can't be reached, and the one that worked kept. mu.server: a test server)
+  const SERVERS = store.get('mu.server', null) ? [store.get('mu.server')] : ['wss://129-159-129-114.nip.io/v1', 'wss://129-159-129-114.sslip.io/v1'];
+  let host = Math.min(SERVERS.length - 1, Math.max(0, store.get('mu.host', 0) | 0));
+  const SERVER = () => SERVERS[host];
+  const nextHost = () => { host = (host + 1) % SERVERS.length; store.set('mu.host', host); };
   let via = null; // this opening only: 'device' when the server couldn't take the reader
   const where = () => via || (store.get('mu.where', 'server') === 'device' ? 'device' : 'server');
   const sid = () => {
@@ -35,21 +40,27 @@ const Mu = (() => {
   // the time left and how busy the server is, asked over HTTPS (no worker taken): for the panel's card.
   // null when it can't be reached
   let srvState = null;
-  async function srvAsk() {
+  async function srvAsk(tried) {
     try {
-      const r = await fetch(SERVER.replace(/^ws/, 'http').replace(/\/v1$/, '') + '/quota?id=' + encodeURIComponent(sid()), { cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
+      const r = await fetch(SERVER().replace(/^ws/, 'http').replace(/\/v1$/, '') + '/quota?id=' + encodeURIComponent(sid()), { cache: 'no-store', signal: AbortSignal.timeout?.(6000) });
       const d = await r.json();
       if (d.left == null) throw 0;
       if (!(mic && onServer && ready)) quota = { left: d.left, limit: d.limit, at: Date.now() };
       srvState = { ok: true, prioBusy: !!d.prioBusy, full: !!d.full, at: Date.now() };
-    } catch { srvState = { ok: false, at: Date.now() }; }
+    } catch {
+      srvState = { ok: false, at: Date.now() };
+      if (!tried && SERVERS.length > 1) { nextHost(); return srvAsk(true); }
+    }
     return srvState;
   }
   // the worker on the server, as a Worker: the same messages, over a WebSocket (audio as 16-bit)
   class Remote {
     constructor() {
       this.q = []; this.onmessage = null; this.onerror = null; this.onclose = null;
-      const ws = this.ws = new WebSocket(SERVER);
+      this.open(SERVERS.length - 1);
+    }
+    open(more) {
+      const ws = this.ws = new WebSocket(SERVER());
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => { ws.send(JSON.stringify({ type: 'hello', id: sid(), v: 1 })); for (const m of this.q) ws.send(m); this.q = []; };
       ws.onmessage = e => {
@@ -57,8 +68,10 @@ const Mu = (() => {
         let d; try { d = JSON.parse(e.data); } catch { return; }
         this.onmessage?.({ data: d });
       };
-      ws.onerror = () => this.onerror?.({ message: 'server unreachable' });
-      ws.onclose = e => { if (!this.gone) this.onclose?.(e); };
+      // (not reached: the other name, once)
+      ws.onerror = () => { if (ws.readyState !== 1 && !ws.opened && more > 0 && !this.gone) { ws.onclose = null; nextHost(); this.open(more - 1); return; } this.onerror?.({ message: 'server unreachable' }); };
+      ws.addEventListener('open', () => { ws.opened = true; });
+      ws.onclose = e => { if (!this.gone && this.ws === ws) this.onclose?.(e); };
     }
     postMessage(m) {
       let out;

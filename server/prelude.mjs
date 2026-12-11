@@ -9,7 +9,16 @@ globalThis.self = globalThis;
 globalThis.SRV = workerData;
 globalThis.postMessage = (m, transfer) => parentPort.postMessage(m, transfer);
 globalThis.onmessage = null;
-parentPort.on('message', d => globalThis.onmessage?.({ data: d }));
+// the model's runs counted: a worker is let go only between them ('bye'). Ended in the middle of one
+// (Worker.terminate), onnxruntime aborts the whole server, every reader with it
+import * as ort from 'onnxruntime-node';
+let busy = 0, leaving = false;
+const run0 = ort.InferenceSession.prototype.run;
+ort.InferenceSession.prototype.run = async function (...a) { busy++; try { return await run0.apply(this, a); } finally { busy--; } };
+parentPort.on('message', d => {
+  if (d?.type === 'bye') { leaving = true; let calm = 0; const t = setInterval(() => { calm = busy ? 0 : calm + 1; if (calm >= 3) { clearInterval(t); process.exit(0); } }, 100); return; }
+  if (!leaving) globalThis.onmessage?.({ data: d });
+});
 
 const none = { match: async () => undefined, put: async () => {}, delete: async () => false };
 globalThis.caches = { open: async () => none };
