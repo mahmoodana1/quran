@@ -1009,7 +1009,8 @@ const Recite = (() => {
       // «لَ» passed for «لَا» and «فِ» for «فِي»)
       let part = false;
       if (ok && x.heard != null && Match.units(want).length <= SHORT_U
-        && ![x.heard, x.heard + lend(want, x.heard, y2)].some(h => Match.whole(want, h, { wasl: ex.wasl.includes(i), tanween: TANWEEN.test(wordText(G.words[k])), first: k === m.firstK, loose: quick }))) { ok = false; part = true; }
+        && ![x.heard, x.heard + lend(want, x.heard, y2)].some(h => Match.whole(want, h, { wasl: ex.wasl.includes(i), tanween: TANWEEN.test(wordText(G.words[k])), first: k === m.firstK, loose: quick || !!m.rec }))) { ok = false; part = true; }
+      // (said again after a stop, or read fast: one of a short word's sounds may go unheard, so as not to hold up the reader)
       // (with what the next word was given too: a word left out, the one before it gives up its end to it — «كَا»
       // for «كَانَ», «نَ» for the «مِنَ» left out — and was stopped on, said right)
       G.partWait = false;
