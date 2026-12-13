@@ -1448,6 +1448,10 @@ svg { fill: currentColor; }
 @keyframes rcDot { 50% { opacity: .35; } }
 .w.end.rc-blind { visibility: hidden; }
 body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it goes */
+/* «كلمة بكلمة»: the word not taken (skipped or said as another): a red shake */
+.w.rc-nope { color: var(--danger) !important; animation: rcNope .45s ease; }
+@keyframes rcNope { 20% { transform: translateX(-.12em); } 40% { transform: translateX(.12em); } 60% { transform: translateX(-.08em); } 80% { transform: translateX(.05em); } }
+@media (prefers-reduced-motion: reduce) { .w.rc-nope { animation: none; } }
 .w.rc-wrong::after, .w.rc-haraka::after, .w.rc-skip::after, .w.rc-hint::after, .w.rc-madd::after, .w.rc-ghunna::after, .w.rc-order::after,
 .w.rc-heavy::after, .w.rc-near::after, .w.rc-maddlong::after, .w.rc-maddnone::after {
   content: ""; position: absolute; left: 4%; right: 4%; bottom: .1em;
