@@ -777,10 +777,12 @@ const Match = (() => {
     const same = (a, b) => a === b || alike.has(a + b);
     let j = 0;
     for (let k = 0; k < n; k++) {
+      // (a sound not needed taken only where it comes next: else it would take a later one a needed sound wants)
+      if (free[k]) { if (j < H.length && same(E[k], H[j])) j++; continue; }
       let q = j;
       while (q < H.length && !same(E[k], H[q])) q++;
-      if (q < H.length) { j = q + 1; continue; }
-      if (!free[k]) return false;
+      if (q >= H.length) return false;
+      j = q + 1;
     }
     return true;
   }
