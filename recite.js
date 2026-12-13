@@ -946,7 +946,9 @@ const Recite = (() => {
   // frames of 40 ms, REC_GRACE ms where frames aren't known), stops it again: only what is said after.
   // (sounds a second past which a reading is fast: usual paces measured 6.5 to 10.5, fast ones 13 to 14.6)
   const PACE_FAST = 12;
-  const REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500;
+  // (REC_FIND: the word itself is found in what is said from 0.4 s after the stop: none says it again sooner,
+  // and what was still being said then, the reading run on, took it for the word)
+  const REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500, REC_FIND = 10;
   function muStrict(done) {
     strictStep(done, true, false);
     if (G.pos >= G.words.length) return G.chain ? chain() : finish();
@@ -990,7 +992,7 @@ const Recite = (() => {
       // comes before it free — the word again at once, or the aya from its start — and taken the moment
       // it is heard, in the tentative letters too. Whatever is said after the stop finds it, at once (the
       // moment's wait is only before stopping the reader again); what was heard before it, never)
-      const since = z => !m.rec || m.stopF == null || !m.at?.length || (z?.at && frame(z.at[0]) > m.stopF);
+      const since = z => !m.rec || m.stopF == null || !m.at?.length || (z?.at && frame(z.at[0]) > m.stopF + REC_FIND);
       let y2 = y;
       if (m.rec && x.state !== 'ok') {
         const c1 = Mu.expect(G.ayas[m.c], k - m.starts[m.c]), e1 = nx != null ? Mu.expect2(c1, Mu.expect(nx)) : c1;
