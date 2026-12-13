@@ -994,7 +994,9 @@ const Recite = (() => {
       // moment's wait is only before stopping the reader again); what was heard before it, never)
       const since = z => !m.rec || m.stopF == null || !m.at?.length || (z?.at && frame(z.at[0]) > m.stopF + REC_FIND);
       let y2 = y;
-      if (m.rec && x.state !== 'ok') {
+      // (not while the reader is going back over the words before it: one of them was taken for it)
+      const over = st.slice(0, i).some(z => (z.state === 'ok' || z.state === 'hear' || z.state === 'err') && since(z));
+      if (m.rec && x.state !== 'ok' && !over) {
         const c1 = Mu.expect(G.ayas[m.c], k - m.starts[m.c]), e1 = nx != null ? Mu.expect2(c1, Mu.expect(nx)) : c1;
         const look = f => Match.words(e1, sub, f, done, { fast: quick, freeLead: true, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
         let s1 = look(fin);
