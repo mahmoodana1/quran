@@ -3397,7 +3397,7 @@ function openRecite() { openSheet('recite'); }
 // the same panel, on its settings page
 function openReciteSettings() { openSheet('recite', 'set'); }
 // (on a computer the panel stands beside the pages: going somewhere from it leaves it open)
-const dismissSheet = () => { if (!S.desk) closeSheet(); };
+const dismissSheet = (now = false) => { if (!S.desk) closeSheet(now); };
 // with no panel named: the one last open, as it was left
 function openSheet(t, view = '', keepQuery = false) {
   const back = t == null ? store.get('ui.panel', null) : null;
@@ -3421,8 +3421,14 @@ function openSheet(t, view = '', keepQuery = false) {
   if (back?.tab === t && back.y) $('#sheetBody').scrollTop = back.y;
   keepPanel();
 }
-function closeSheet() { keepPanel(); stopPreview(); hide($('#sheet')); $('#q').blur(); if (S.desk && $('#q').value) { $('#q').value = ''; renderSheet(); } }
-$('#sheetClose').onclick = closeSheet;
+function closeSheet(now = false) {
+  keepPanel(); stopPreview();
+  // (now: at once, no easing out: a search result gone to)
+  if (now) { const el = $('#sheet'); el.classList.remove('leaving'); el.hidden = true; syncDock(); } else hide($('#sheet'));
+  $('#q').blur();
+  if (S.desk && $('#q').value) { $('#q').value = ''; renderSheet(); }
+}
+$('#sheetClose').onclick = () => closeSheet();
 // the side rail of the panels: on a phone it comes over the panel from the button beside it, and
 // goes once a panel is chosen (or the panel is touched); on a wide screen it stays
 const wide = matchMedia('(min-width: 760px)');
@@ -3718,13 +3724,15 @@ $('#sheetBody').addEventListener('click', async e => {
   const row = e.target.closest('.row');
   if (!row) return;
   const d = row.dataset;
-  if (d.goSura) { dismissSheet(); goTo(pageOfSura(+d.goSura)); }
-  else if (d.goPage) { dismissSheet(); goTo(+d.goPage); }
+  // (from the search: there at once, the panel gone without easing out and nothing flashed)
+  const now = !!$('#q').value.trim();
+  if (d.goSura) { dismissSheet(now); goTo(pageOfSura(+d.goSura)); }
+  else if (d.goPage) { dismissSheet(now); goTo(+d.goPage); }
   else if (d.goAya) {
-    dismissSheet();
+    dismissSheet(now);
     const ai = +d.goAya;
     goTo(R.ayas[ai][2]);
-    setTimeout(() => flashAya(ai), 250);
+    if (!now) setTimeout(() => flashAya(ai), 250);
   } else if (d.goMark) {
     const b = bookmarks()[+d.goMark];
     dismissSheet();

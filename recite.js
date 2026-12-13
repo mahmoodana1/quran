@@ -840,7 +840,7 @@ const Recite = (() => {
   // while the reader is still going: a look at the phrase so far reveals the
   // words it reaches (no mistakes are marked until the phrase is finished)
   function onPartial(g, audio) {
-    if (g.busy || g.partial) return; // never hold up a finished phrase
+    if (g.busy || g.partial || strict()) return; // never hold up a finished phrase (and strict: no word shown before it is taken)
     g.partial = true;
     Listen.transcribe(audio).then(text => {
       g.partial = false;
@@ -946,6 +946,129 @@ const Recite = (() => {
     muSettle(true);
     if (G.pos >= G.words.length) { paint(); G.chain ? chain() : finish(); }
   }
+  // ---- «كلمة بكلمة» (setting strict): only the word the reader is on is listened for. Said right, the
+  // reading moves on to the next; left out (the next word heard in its place) or said otherwise, a
+  // sound, the word stays where it is, and what was heard is let go, so the reader says it again.
+  // Nothing is ever skipped over: no word, no aya, no going elsewhere (muTrack, muRelocate, muFar).
+  // Only the word's own state counts, and the next word's to tell a word left out
+  const strict = () => setting('strict');
+  function strictEx(k) {
+    // (the rest of the aya and the next one: what is heard after the word is then placed, so a word
+    // left out shows as the next one said in its place; on single words alone a reading run on was
+    // taken for mistakes)
+    const w = G.words[k], j = G.mu.c, cur = Mu.expect(w.ai, w.wi), nx = G.ayas[j + 1];
+    return nx != null ? Mu.expect2(cur, Mu.expect(nx)) : cur;
+  }
+  function muStrict(done) {
+    strictStep(done, true, false);
+    if (G.pos >= G.words.length) return G.chain ? chain() : finish();
+    follow();
+    paint();
+    paintBar();
+  }
+  // (withTent: what is still tentative taken as heard; settle: the reading over, nothing let go nor sounded)
+  function strictStep(done, withTent, settle) {
+    const m = G.mu;
+    for (let guard = 0; guard < 12 && m.c < G.ayas.length; guard++) {
+      const k = m.starts[m.c] + m.w0;
+      if (k >= G.words.length) break;
+      const heardAll = withTent ? m.final + m.tent : m.final;
+      const c0 = Match.charAt(heardAll, m.cut), sub = heardAll.slice(c0), fin = settle ? sub.length : Math.max(0, m.final.length - c0);
+      if (!sub.length) break;
+      const ex = strictEx(k);
+      const st = Match.words(ex, sub, fin, done, { fast: fast(), freeLead: m.lead, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
+      const x = st[0], y = st[1];
+      // (the reading's very first word: its first sound cut by the microphone opening; a haraka wrong
+      // there alone, the rest of the word as written, is not held against it, as muApply)
+      let ok = x.state === 'ok';
+      if (x.state === 'err' && x.type === 'haraka' && k === (m.firstK ??= k) && x.at) {
+        const a = Match.units(x.heard || ''), b = Match.units(ex.ph.slice(...ex.spans[0]));
+        ok = a.length === b.length && a.slice(2).every((u, q) => u === b[q + 2]);
+      }
+      if (ok) {
+        // said: on to the next word (a mark from a try before stays: the word was got wrong first)
+        if (G.errs[k] !== 'hint') (G.once ||= {})[k] = true;
+        m.cut += x.at[1];
+        m.lead = false;
+        const of = G.words[k].of;
+        if (++m.w0 >= of) { m.c++; m.w0 = 0; }
+        G.pos = G.tent = k + 1; G.peek = false;
+        continue;
+      }
+      // what has been heard, final, that is not this word: a word left out, another, or sounds that
+      // never become it (a reading gone on from elsewhere: as many again as the word and more)
+      const finU = Match.units(sub.slice(0, fin)).length, wu = Match.units(ex.ph.slice(...ex.spans[0])).length;
+      const next = y && (y.state === 'ok' || y.state === 'err');
+      const wrong = x.state === 'err' || next || finU > wu * 2 + 8;
+      if (wrong) {
+        const e = x.state === 'err' ? MU_TYPE[x.type] || 'wrong' : next ? 'skip' : 'wrong';
+        if (G.errs[k] !== 'hint' && !G.errs[k]) G.errs[k] = e === 'skip' && x.heard?.length > 1 ? 'wrong' : e;
+        if (x.heard != null) G.heard[k] = { got: x.heard || '', want: ex.ph.slice(...ex.spans[0]) };
+        if (settle) break;
+        // let go of what was heard: the word is listened for afresh (anything said before it free)
+        m.cut = Match.units(m.final + m.tent).length;
+        m.lead = true;
+        G.tent = G.pos = k;
+        buzz();
+        break;
+      }
+      G.pos = k;
+      G.tent = x.state === 'hear' ? k + 1 : k;
+      break;
+    }
+  }
+  // the sound of a word not taken (strict): at once, low and short, not the chime of a mark; always,
+  // the setting «صوت» or not (it is what tells the reader to say the word again)
+  let buzzAt = 0, buzzCtx = null;
+  function buzz() {
+    const now = Date.now();
+    if (now - buzzAt < 500) return;
+    buzzAt = now;
+    haptic([30, 50, 30]);
+    let ctx = MU() && Mu.sound?.();
+    if (!ctx || ctx.state === 'closed') { try { ctx = buzzCtx ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return; } }
+    const go = () => {
+      const t = ctx.currentTime + 0.01, out = ctx.createGain();
+      out.gain.value = 0.22;
+      out.connect(ctx.destination);
+      [[392, 0], [262, 0.14]].forEach(([f, at]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle'; o.frequency.value = f;
+        g.gain.setValueAtTime(0, t + at);
+        g.gain.linearRampToValueAtTime(1, t + at + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.2);
+        o.connect(g); g.connect(out);
+        o.start(t + at); o.stop(t + at + 0.22);
+      });
+    };
+    if (ctx.state === 'running') go(); else ctx.resume().then(() => ctx.state === 'running' && go(), () => {});
+  }
+  // the same, for a phrase heard by the other riwayat's model (heard): its words taken one by one from
+  // the word the reader is on, while each is that word; the first that is not, a sound, and the reading
+  // stays there. A phrase may begin with words said before (the reader going back to run into it)
+  function heardStrict(text) {
+    const t = norm(text).split(/\s+/).filter(Boolean);
+    if (!t.length) return paint();
+    const OK = 0.75;
+    let i = 0;
+    for (let s = Math.min(8, G.pos, t.length); s > 0; s--) {
+      let all = true;
+      for (let q = 0; q < s && all; q++) all = fit(t[q], G.words[G.pos - s + q].nt) >= 0.6;
+      if (all) { i = s; break; }
+    }
+    const k0 = G.pos;
+    while (i < t.length && G.pos < G.words.length && fit(t[i], G.words[G.pos].nt) >= OK) { G.pos++; i++; }
+    if (G.pos > k0) G.peek = false;
+    if (i < t.length && G.pos < G.words.length) {
+      const k = G.pos, skip = G.pos + 1 < G.words.length && fit(t[i], G.words[G.pos + 1].nt) >= OK;
+      if (!G.errs[k]) G.errs[k] = skip ? 'skip' : 'wrong';
+      buzz();
+    }
+    G.miss = 0;
+    if (G.pos >= G.words.length) return finish();
+    follow();
+    paint();
+  }
   function muFollow(done) {
     const m = G.mu, U = Match.units(m.final + m.tent);
     // each stretch read (the first, and after every pause) may open with an
@@ -956,6 +1079,7 @@ const Recite = (() => {
       m.open = false;
       if (o?.cut) m.cut += o.cut;
     }
+    if (strict()) return muStrict(done);
     for (let guard = 0; guard < 40 && m.c < G.ayas.length; guard++) {
       const ai = G.ayas[m.c];
       let nx = done ? null : G.ayas[m.c + 1], after = nx != null ? Mu.expect(nx) : null;
@@ -1226,6 +1350,11 @@ const Recite = (() => {
   function muSettle(all = false) {
     const m = G.mu;
     if (m.c >= G.ayas.length || !m.conf) return;
+    if (strict()) {
+      // (the word being said, as far as it was heard, judged: no word after it)
+      strictStep(true, all, true);
+      return;
+    }
     const heard = all ? m.final + m.tent : m.final;
     const c0 = Match.charAt(heard, m.cut), sub = heard.slice(c0), conf = m.conf.slice(c0, c0 + sub.length), alts = m.alts.slice(c0, c0 + sub.length), at = m.at?.slice(c0, c0 + sub.length);
     const cur = Mu.expect(G.ayas[m.c], m.w0);
@@ -1464,6 +1593,7 @@ const Recite = (() => {
   function heard(text) {
     G.lastAct = Date.now();
     G.tent = 0;
+    if (strict()) return heardStrict(text);
     let r = align(text, G.pos);
     // another aya of this surah that fits clearly better (ayas that open
     // alike, as al-Mulk 2 and 3, would otherwise pass for wrong words)
@@ -1608,14 +1738,14 @@ const Recite = (() => {
   function lead() {
     const g = G;
     if (!g || g.done || !g.run || !MU() || blind()) return showLead(null);
-    const cur = Math.min(Math.max(g.pos, g.tent), g.words.length - 1), now = Date.now();
-    if (g.leadK == null || g.leadK < cur || g.leadK > cur + LEAD_MAX) { g.leadK = cur; g.leadU = 0; }
+    const cur = Math.min(Math.max(g.pos, g.tent), g.words.length - 1), now = Date.now(), ahead = strict() ? 0 : LEAD_MAX;
+    if (g.leadK == null || g.leadK < cur || g.leadK > cur + ahead) { g.leadK = cur; g.leadU = 0; }
     const dt = Math.min(0.5, (now - (g.leadT || now)) / 1000);
     g.leadT = now;
     // (sounds a second: this reader's, once measured; a little under, so it waits rather than runs ahead)
     if (Mu.quiet() < LEAD_GAP) {
       let budget = dt * (g.speed || 8) * 0.75;
-      while (budget > 0 && g.leadK < Math.min(cur + LEAD_MAX, g.words.length - 1)) {
+      while (budget > 0 && g.leadK < Math.min(cur + ahead, g.words.length - 1)) {
         const left = wordUnits(g.leadK) - g.leadU;
         if (budget < left) { g.leadU += budget; budget = 0; } else { budget -= left; g.leadK++; g.leadU = 0; }
       }
@@ -3185,6 +3315,7 @@ const Recite = (() => {
       const byMic = () => MU() && !setting('manual'); // (what the microphone's reading is judged by: not shown without it)
       return `<div class="group">
         ${toggle('manual', 'بلا ميكروفون', 'تختبر نفسك بنفسك: الآيات مخفية، تقرأ الآية من حفظك ثم تُظهرها وتلمس ما أخطأت فيه. بلا نموذج ولا ميكروفون')}
+        ${setting('manual') ? '' : toggle('strict', 'كلمة بكلمة', 'تُتابَع الكلمة التي أنت عندها وحدها: إن تجاوزتها أو قرأتها بغير وجهها سمعت تنبيهًا ولم تتقدّم حتى تقرأها صحيحة. لا قفز بين الكلمات ولا الآيات')}
         ${setting('manual') ? '' : toggle('hide', 'ابدأ والكلمات مخفية', 'تظهر كل كلمة حين تقرؤها')}
         ${toggle('sound', 'صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة')}
         ${toggle('blind', 'تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات')}
