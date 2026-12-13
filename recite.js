@@ -2527,7 +2527,7 @@ const Recite = (() => {
   }
 
   // (tajweed: one setting before madd and ghunna were apart; turned off, both start off)
-  const SET_ON = { manual: false, sound: true, tjMadd: store.get('recite.tajweed', true), tjGhunna: store.get('recite.tajweed', true), tjOver: true, lHeavy: true, lNear: true }; // settings on unless turned off
+  const SET_ON = { manual: false, sound: true, strict: true, tjMadd: store.get('recite.tajweed', true), tjGhunna: store.get('recite.tajweed', true), tjOver: true, lHeavy: true, lNear: true }; // settings on unless turned off
   // how often the words are read (Mu.rate): the same mistakes caught either way
   const RATE_NOTE = {
     auto: 'كل ربع ثانية إن أطاق جهازك، وأقل على الأجهزة البطيئة كي لا تسخن',
