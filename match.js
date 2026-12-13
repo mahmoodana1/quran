@@ -760,6 +760,30 @@ const Match = (() => {
     return s.length;
   }
 
-  return { words, units, unitConf, unitAlts, charAt, text: u => u.map(i => CH[i]).join(''), pairType: pk => TYPES[PAIR.get(pk)] };
+  // every sound of a word heard, in order (strict: a short word said in part is not the word; the matcher
+  // forgives a sound missing from a short one, as the model often misses one): its letters and madds, a
+  // letter the model takes for its like counted. Not needed: a haraka at its end (a pause drops it), a
+  // tanween's ن at its end with its haraka (opt.tanween: the word as written ends in one), a doubled letter's second (a shadda heard as one), the small
+  // marks; opt.wasl: its opening hamzat al-wasl and haraka (said joined, they are not said);
+  // opt.first: its first sound (the reading's first, cut by the microphone opening)
+  function whole(want, got, opt = {}) {
+    const E = units(want).map(i => CH[i]), H = units(got).map(i => CH[i]), n = E.length;
+    const free = new Uint8Array(n);
+    E.forEach((c, k) => { if (MARK.has(c) || (k > 0 && kind(c) === 'l' && E[k - 1] === c)) free[k] = 1; });
+    if (n && HARAKA.has(E[n - 1])) free[n - 1] = 1;
+    if (opt.tanween && n > 2 && E[n - 1] === 'ن' && HARAKA.has(E[n - 2])) free[n - 1] = free[n - 2] = 1;
+    if (opt.wasl && E[0] === 'ء') { free[0] = 1; if (HARAKA.has(E[1])) free[1] = 1; }
+    if (opt.first && n) free[0] = 1;
+    const same = (a, b) => a === b || alike.has(a + b);
+    let j = 0;
+    for (let k = 0; k < n; k++) {
+      let q = j;
+      while (q < H.length && !same(E[k], H[q])) q++;
+      if (q < H.length) { j = q + 1; continue; }
+      if (!free[k]) return false;
+    }
+    return true;
+  }
+  return { words, whole, units, unitConf, unitAlts, charAt, text: u => u.map(i => CH[i]).join(''), pairType: pk => TYPES[PAIR.get(pk)] };
 })();
 if (typeof module !== 'undefined') module.exports = Match;

@@ -34,3 +34,15 @@ test('nothing said yet: nothing marked', () => {
   const e = entry(262), st = Match.words(e, '', 0, false);
   assert.ok(st.every(x => x.state !== 'err'));
 });
+
+test('«كلمة بكلمة»: a short word heard in part is not the word (whole)', () => {
+  assert.ok(Match.whole('لَاا', 'لَاا'));
+  assert.ok(!Match.whole('لَاا', 'لَ'));
+  assert.ok(!Match.whole('فِۦۦ', 'فِ'));
+  assert.ok(!Match.whole('مِن', 'ِن'));
+  assert.ok(!Match.whole('مِن', 'مِ'));
+  assert.ok(Match.whole('مِنَ', 'مِن'), 'a haraka at its end: a pause drops it');
+  assert.ok(Match.whole('للَاا', 'لَاا'), 'a shadda heard as one letter');
+  assert.ok(Match.whole('ءَلحَمدُ', 'لحَمدُ', { wasl: true }), 'hamzat al-wasl, said joined');
+  assert.ok(!Match.whole('ءَلحَمدُ', 'لحَمدُ'));
+});

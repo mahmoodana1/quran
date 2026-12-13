@@ -952,6 +952,7 @@ const Recite = (() => {
   // Nothing is ever skipped over: no word, no aya, no going elsewhere (muTrack, muRelocate, muFar).
   // Only the word's own state counts, and the next word's to tell a word left out
   const strict = () => setting('strict');
+  const SHORT_U = 6, PART_QUIET = 1200, TANWEEN = /[\u064B-\u064D\u08F0-\u08F2]/;
   function strictEx(k) {
     // (the rest of the aya and the next one: what is heard after the word is then placed, so a word
     // left out shows as the next one said in its place; on single words alone a reading run on was
@@ -976,15 +977,22 @@ const Recite = (() => {
       const c0 = Match.charAt(heardAll, m.cut), sub = heardAll.slice(c0), fin = settle ? sub.length : Math.max(0, m.final.length - c0);
       if (!sub.length) break;
       const ex = strictEx(k);
+      m.firstK ??= k;
       const st = Match.words(ex, sub, fin, done, { fast: fast(), freeLead: m.lead, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
       const x = st[0], y = st[1];
       // (the reading's very first word: its first sound cut by the microphone opening; a haraka wrong
       // there alone, the rest of the word as written, is not held against it, as muApply)
       let ok = x.state === 'ok';
-      if (x.state === 'err' && x.type === 'haraka' && k === (m.firstK ??= k) && x.at) {
+      if (x.state === 'err' && x.type === 'haraka' && k === m.firstK && x.at) {
         const a = Match.units(x.heard || ''), b = Match.units(ex.ph.slice(...ex.spans[0]));
         ok = a.length === b.length && a.slice(2).every((u, q) => u === b[q + 2]);
       }
+      // (and a short word heard whole: the matcher lets a sound of one go missing, so «لَ» passed for «لَا»
+      // and «فِ» for «فِي»; a long one is told by most of its letters as ever)
+      let part = false;
+      if (ok && x.heard != null && Match.units(ex.ph.slice(...ex.spans[0])).length <= SHORT_U
+        && !Match.whole(ex.ph.slice(...ex.spans[0]), x.heard, { wasl: ex.wasl.includes(0), tanween: TANWEEN.test(wordText(G.words[k])), first: k === m.firstK })) { ok = false; part = true; }
+      G.partWait = false;
       if (ok) {
         // said: on to the next word (a mark from a try before stays: the word was got wrong first)
         if (G.errs[k] !== 'hint') (G.once ||= {})[k] = true;
@@ -999,7 +1007,8 @@ const Recite = (() => {
       // never become it (a reading gone on from elsewhere: as many again as the word and more)
       const finU = Match.units(sub.slice(0, fin)).length, wu = Match.units(ex.ph.slice(...ex.spans[0])).length;
       const next = y && (y.state === 'ok' || y.state === 'err');
-      const wrong = x.state === 'err' || next || finU > wu * 2 + 8;
+      // (a word heard in part: wrong once the reading has gone on past it, or stopped there a moment)
+      const wrong = x.state === 'err' || next || finU > wu * 2 + 8 || (part && (done || settle || (y && y.state !== 'todo') || Mu.quiet() > PART_QUIET));
       if (wrong) {
         const e = x.state === 'err' ? MU_TYPE[x.type] || 'wrong' : next ? 'skip' : 'wrong';
         if (G.errs[k] !== 'hint' && !G.errs[k]) G.errs[k] = e === 'skip' && x.heard?.length > 1 ? 'wrong' : e;
@@ -1014,6 +1023,7 @@ const Recite = (() => {
       }
       G.pos = k;
       G.tent = x.state === 'hear' ? k + 1 : k;
+      G.partWait = part; // (tick: judged once the reader has stopped there, even with nothing new read)
       break;
     }
   }
@@ -1764,6 +1774,8 @@ const Recite = (() => {
     keep();
     if (G.manual) return;
     alive();
+    if (G.partWait && G.mu && strict() && Mu.quiet() > PART_QUIET) muStrict(false);
+    if (!G) return;
     if (G.hide && !G.test && !G.peek && !G.voice && !G.busy && Date.now() - G.lastAct > HINT_AFTER) {
       G.peek = true;
       G.errs[Math.max(G.pos, G.tent)] ||= 'hint';
