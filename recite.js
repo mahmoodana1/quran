@@ -818,7 +818,7 @@ const Recite = (() => {
         }
         m.w0 = Math.max(0, Math.min(G.pos - m.starts[m.c], G.words[m.starts[m.c]].of));
         if (m.w0 >= G.words[m.starts[m.c]].of && m.c + 1 < G.ayas.length) { m.c++; m.w0 = 0; }
-        m.cut = 0; m.final = ''; m.conf = null; m.alts = null; m.lead = false; m.open = true;
+        m.cut = 0; m.final = ''; m.conf = null; m.alts = null; m.lead = false; m.rec = false; m.open = true;
       });
     } else Listen.stop();
     paintBar();
@@ -938,7 +938,13 @@ const Recite = (() => {
   // for each to hold the reader up (the full reading rechecks those, strict mode cannot wait for that)
   // (the first sounds of what the next word was given, as many as this one lacks, and one more)
   const lend = (want, got, y) => y?.heard ? Match.text(Match.units(y.heard).slice(0, Math.max(0, Match.units(want).length - Match.units(got).length) + 1)) : '';
-  const STOP_ON = new Set(['letter', 'missing', 'extra', 'order']);
+  // (sounds added to a word, 'extra', not: a room with other voices adds them)
+  const STOP_ON = new Set(['letter', 'missing', 'order']);
+  // After a stop the reader goes back a word or a few and reads on: the word stopped at is looked for
+  // anywhere from REC_BACK words before it (the reading may begin at any of them, what comes before free),
+  // and nothing heard before the stop, or in the moment after it while the reader takes it in (REC_REACT
+  // frames of 40 ms, REC_GRACE ms where frames aren't known), stops it again: only what is said after.
+  const REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500;
   function muStrict(done) {
     strictStep(done, true, false);
     if (G.pos >= G.words.length) return G.chain ? chain() : finish();
@@ -964,13 +970,13 @@ const Recite = (() => {
       if (!sub.length) break;
       const cur = Mu.expect(G.ayas[m.c], m.w0), nx = G.ayas[m.c + 1], ex = nx != null ? Mu.expect2(cur, Mu.expect(nx)) : cur;
       m.firstK ??= k;
-      const st = Match.words(ex, sub, fin, done, { fast: false, freeLead: m.lead, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
+      const st = Match.words(ex, sub, fin, done, { fast: false, freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
       let x = st[i];
       const y = st[i + 1], want = ex.ph.slice(...ex.spans[i]);
       // (quick to move on: a word heard whole in what is still tentative is taken at once, not a second later
       // when the model's letters are final; a mistake is only ever judged on final letters)
       if (x.state === 'hear' && withTent && !settle && fin < sub.length) {
-        const t = Match.words(ex, sub, sub.length, false, { fast: false, freeLead: m.lead, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) })[i];
+        const t = Match.words(ex, sub, sub.length, false, { fast: false, freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) })[i];
         if (t.state === 'ok') x = t;
       }
       const soft = x.state === 'err' && !STOP_ON.has(x.type);
@@ -991,7 +997,7 @@ const Recite = (() => {
           if (!G.errs[k]) { G.errs[k] = e; G.heard[k] = { got: x.heard || '', want }; }
         } else if (!soft && G.errs[k] !== 'hint') (G.once ||= {})[k] = true;
         G.pos = G.tent = k + 1; G.peek = false;
-        if (i + 1 >= cur.spans.length) { m.cut += x.at[1]; m.c++; m.w0 = 0; m.lead = false; } // (the aya done: the next from where it ended)
+        if (i + 1 >= cur.spans.length) { m.cut += x.at[1]; m.c++; m.w0 = 0; m.lead = false; m.rec = false; } // (the aya done: the next from where it ended)
         continue;
       }
       // what has been heard since the word before ended, final, that is not this word: a word left out (the
@@ -1000,17 +1006,25 @@ const Recite = (() => {
       const finU = Match.units(sub.slice(0, fin)).length - from, wu = Match.units(want).length;
       // (left out: the next word heard right in its place; the next marked wrong while this one is still
       // being heard says nothing of this one yet, and stopped the reader a word early)
-      const next = y && y.state === 'ok' && x.state !== 'hear';
-      const wrong = x.state === 'err' || next || finU > Math.round(wu * 1.5) + 5 || (part && (done || settle || (y && y.state !== 'todo') || Mu.quiet() > PART_QUIET));
+      // (after a stop: only what was said after it, and the reader's moment to take it in, counts)
+      const frame = u => m.at?.[c0 + Match.charAt(sub, u)];
+      const after = z => !m.rec || (m.stopF != null && m.at?.length ? z?.at && frame(z.at[0]) > m.stopF + REC_REACT : Date.now() - m.stopAt > REC_GRACE);
+      const next = y && y.state === 'ok' && x.state !== 'hear' && after(y);
+      // (and the reader gone on past it: a word after it heard right, this one not)
+      const later = m.rec && (x.state === 'pre' || x.state === 'todo') && st.slice(i + 1, cur.spans.length).some(z => z.state === 'ok' && after(z));
+      const wrong = (x.state === 'err' && after(x)) || next || later || (!m.rec && finU > Math.round(wu * 1.5) + 5) || (part && after(x) && (done || settle || (y && y.state !== 'todo') || Mu.quiet() > PART_QUIET));
       if (wrong) {
         const e = x.state === 'err' ? MU_TYPE[x.type] || (x.heard?.length > 1 ? 'wrong' : 'skip') : next ? 'skip' : 'wrong';
         if (G.errs[k] !== 'hint' && !G.errs[k]) G.errs[k] = e;
         if (x.heard != null) G.heard[k] = { got: x.heard || '', want };
         if (settle) break;
-        // let go of what was heard: the word is listened for afresh from here (anything said before it free)
-        m.cut = Match.units(m.final + m.tent).length;
-        m.w0 = k - m.starts[m.c];
-        m.lead = true;
+        // listened for afresh: from the final letters heard (the tentative ones are read again, and a cut
+        // past them took the first sounds of the reader's next try), from REC_BACK words before it
+        const fu = Match.units(m.final).length;
+        if (fu > m.cut) m.cut = fu;
+        m.w0 = Math.max(0, k - m.starts[m.c] - REC_BACK);
+        m.lead = true; m.rec = true;
+        m.stopAt = Date.now(); m.stopF = m.at?.length ? m.at[m.at.length - 1] : null;
         G.tent = G.pos = k;
         buzz();
         nope(k);
