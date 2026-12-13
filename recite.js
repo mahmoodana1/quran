@@ -818,7 +818,7 @@ const Recite = (() => {
         }
         m.w0 = Math.max(0, Math.min(G.pos - m.starts[m.c], G.words[m.starts[m.c]].of));
         if (m.w0 >= G.words[m.starts[m.c]].of && m.c + 1 < G.ayas.length) { m.c++; m.w0 = 0; }
-        m.cut = 0; m.final = ''; m.conf = null; m.alts = null; m.lead = false; m.rec = false; m.open = true;
+        m.cut = 0; m.final = ''; m.conf = null; m.alts = null; m.lead = false; m.rec = m.freeSt = false; m.open = true;
       });
     } else Listen.stop();
     paintBar();
@@ -970,14 +970,22 @@ const Recite = (() => {
       if (!sub.length) break;
       const cur = Mu.expect(G.ayas[m.c], m.w0), nx = G.ayas[m.c + 1], ex = nx != null ? Mu.expect2(cur, Mu.expect(nx)) : cur;
       m.firstK ??= k;
-      const st = Match.words(ex, sub, fin, done, { fast: false, freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
+      const st = Match.words(ex, sub, fin, done, { fast: false, freeLead: m.lead || !!m.rec, freeStart: !!m.freeSt, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
       let x = st[i];
       const y = st[i + 1], want = ex.ph.slice(...ex.spans[i]);
       // (quick to move on: a word heard whole in what is still tentative is taken at once, not a second later
       // when the model's letters are final; a mistake is only ever judged on final letters)
       if (x.state === 'hear' && withTent && !settle && fin < sub.length) {
-        const t = Match.words(ex, sub, sub.length, false, { fast: false, freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) })[i];
+        const t = Match.words(ex, sub, sub.length, false, { fast: false, freeLead: m.lead || !!m.rec, freeStart: !!m.freeSt, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) })[i];
         if (t.state === 'ok') x = t;
+      }
+      // (after a stop, the word not found where the reading began: looked for as the reading's first word,
+      // what comes before it free. In a noisy room the word's sounds with others among them were taken
+      // for a lead-in, the reading begun at the word after it, and the reader stopped again, said right)
+      if (m.freeSt && i > 0 && x.state !== 'ok' && x.state !== 'hear') {
+        const wi = k - m.starts[m.c], c1 = Mu.expect(G.ayas[m.c], wi), e1 = nx != null ? Mu.expect2(c1, Mu.expect(nx)) : c1;
+        const s1 = Match.words(e1, sub, fin, done, { fast: false, freeLead: true, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
+        if (s1[0].state === 'ok' || (s1[0].state === 'err' && !STOP_ON.has(s1[0].type))) { m.w0 = wi; m.freeSt = false; continue; } // (from it: judged again as the reading's first word)
       }
       const soft = x.state === 'err' && !STOP_ON.has(x.type);
       let ok = x.state === 'ok' || soft;
@@ -997,7 +1005,7 @@ const Recite = (() => {
           if (!G.errs[k]) { G.errs[k] = e; G.heard[k] = { got: x.heard || '', want }; }
         } else if (!soft && G.errs[k] !== 'hint') (G.once ||= {})[k] = true;
         G.pos = G.tent = k + 1; G.peek = false;
-        if (i + 1 >= cur.spans.length) { m.cut += x.at[1]; m.c++; m.w0 = 0; m.lead = false; m.rec = false; } // (the aya done: the next from where it ended)
+        if (i + 1 >= cur.spans.length) { m.cut += x.at[1]; m.c++; m.w0 = 0; m.lead = false; m.rec = m.freeSt = false; } // (the aya done: the next from where it ended)
         continue;
       }
       // what has been heard since the word before ended, final, that is not this word: a word left out (the
@@ -1023,7 +1031,7 @@ const Recite = (() => {
         const fu = Match.units(m.final).length;
         if (fu > m.cut) m.cut = fu;
         m.w0 = Math.max(0, k - m.starts[m.c] - REC_BACK);
-        m.lead = true; m.rec = true;
+        m.lead = true; m.rec = m.freeSt = true;
         m.stopAt = Date.now(); m.stopF = m.at?.length ? m.at[m.at.length - 1] : null;
         G.tent = G.pos = k;
         buzz();
