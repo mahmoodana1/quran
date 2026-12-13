@@ -765,7 +765,8 @@ const Match = (() => {
   // letter the model takes for its like counted. Not needed: its harakat (the model misses many, and a
   // haraka is the matcher's to judge), a tanween's ن at its end with its haraka (opt.tanween: the word as written ends in one), a doubled letter's second (a shadda heard as one), the small
   // marks; opt.wasl: its opening hamzat al-wasl and haraka (said joined, they are not said);
-  // opt.first: its first sound (the reading's first, cut by the microphone opening)
+  // opt.first: its first sound (the reading's first, cut by the microphone opening); opt.loose (a fast
+  // reading: the model hears less of each word): one needed sound of three or more may go unheard
   function whole(want, got, opt = {}) {
     const E = units(want).map(i => CH[i]), H = units(got).map(i => CH[i]), n = E.length;
     const free = new Uint8Array(n);
@@ -774,13 +775,13 @@ const Match = (() => {
     if (opt.wasl && E[0] === 'ء') { free[0] = 1; if (HARAKA.has(E[1])) free[1] = 1; }
     if (opt.first && n) free[0] = 1;
     const same = (a, b) => a === b || alike.has(a + b);
-    let j = 0;
+    let j = 0, spare = opt.loose && n - free.reduce((p, f) => p + f, 0) >= 3 ? 1 : 0;
     for (let k = 0; k < n; k++) {
       // (a sound not needed taken only where it comes next: else it would take a later one a needed sound wants)
       if (free[k]) { if (j < H.length && same(E[k], H[j])) j++; continue; }
       let q = j;
       while (q < H.length && !same(E[k], H[q])) q++;
-      if (q >= H.length) return false;
+      if (q >= H.length) { if (spare-- > 0) continue; return false; }
       j = q + 1;
     }
     return true;
