@@ -596,7 +596,7 @@ const Recite = (() => {
     const words = ayas.flatMap(ayaWords);
     if (!words.length) return;
     G = { ayas, words, idx: new Map(words.map((w, k) => [w.p + ':' + w.n, k])), pos: 0, errs: {}, gone: new Set(),
-      manual, hide: manual || !!opts.test || !!opts.hide || (!opts.seed && store.get('recite.hide', false)), fast: setting('fastOn'), light: MU() && !manual && !!store.get('recite.light', false), run: false, secs: 0, busy: 0,
+      manual, hide: manual || !!opts.test || !!opts.hide || (!opts.seed && store.get('recite.hide', false)), light: MU() && !manual && !!store.get('recite.light', false), run: false, secs: 0, busy: 0,
       review: !!review && !opts.test && !opts.kind, kind: opts.kind || null, test: !!opts.test, lastP: null, miss: 0, tent: 0, found: !!opts.stream };
     // Muaalem: c = the aya being said (in G.ayas), w0 = its first word still to
     // match, cut = how much of the reading belongs to ayas already done
@@ -894,17 +894,9 @@ const Recite = (() => {
   }
   const light = () => G ? !!G.light : false;
   // how fast the reader reads: sounds a second over the last FAST_WIN frames (40 ms) heard (each sound's time to
-  // the next, a pause counted as at most 0.4 s). Fast reading turns the fast mode on by itself, past
-  // FAST_AT for FAST_ON_MS; reading at a usual pace off, under FAST_OFF for FAST_OFF_MS (readings at a
-  // usual pace measured 6.5 to 10.5, fast ones 13 to 14.6: the usual pace never in fast mode). Over a
-  // short stretch (1.6 s) and at once both ways (the reader asked: a few words hurried are judged as fast reading, not as
-  // mistakes), quietly (the bar's «سريع» lit). For this session only; the reader's own choice
-  // («سريع») is left alone FAST_OWN_MS
-  // Not at the start: the first words often run quick (measured 16 two words in, at a usual pace), so
-  // none before FAST_START_S of reading and FAST_START_W words, and then only fast for FAST_ON_MS
-  // (and off at once, as soon as the reading slows: what is said then is checked in full, mistakes and all)
-  const FAST_WIN = 40, FAST_N = 14, FAST_AT = 12, FAST_OFF = 10.5, FAST_ON_MS = 1500, FAST_OFF_MS = 0, FAST_OWN_MS = 30000;
-  const FAST_START_S = 12, FAST_START_W = 10;
+  // the next, a pause counted as at most 0.4 s): the soft lead moves at it (lead). The fast mode (hadr)
+  // that it once turned on is gone: it let too much through (fast() is always false)
+  const FAST_WIN = 40, FAST_N = 14;
   function speed(g) {
     // (of the final sounds only: the tentative ones, of a glance's short read, run fast and loose)
     const m = g.mu, all = m.final + m.tent, at = m.at, h = m.final;
@@ -917,18 +909,6 @@ const Recite = (() => {
     }
     if (n < FAST_N || !t) return;
     g.speed = n / (t * 0.04);
-    const now = Date.now();
-    g.fastAt = g.speed > FAST_AT ? g.fastAt || now : 0;
-    g.slowAt = g.speed < FAST_OFF ? g.slowAt || now : 0;
-    if (now - (g.ownAt || 0) < FAST_OWN_MS) return;
-    const read = g.secs + (g.run ? (now - g.t) / 1000 : 0);
-    if (!fast() && g.fastAt && now - g.fastAt >= FAST_ON_MS && read >= FAST_START_S && g.pos >= FAST_START_W) setFast(true);
-    else if (fast() && g.slowAt && now - g.slowAt >= FAST_OFF_MS) setFast(false);
-  }
-  function setFast(on, say) {
-    G.fast = on;
-    if (say) toast(say);
-    paintBar();
   }
 
   // the last word of the session heard, and nothing more for a moment: it is judged as said (a stop
@@ -2121,9 +2101,6 @@ const Recite = (() => {
     $('#recToggle').classList.toggle('live', G.run && !G.manual);
     $('#recToggle').setAttribute('aria-label', G.manual ? 'أظهر الآية' : G.run ? 'إيقاف مؤقت' : 'متابعة');
     $('#recHide').classList.toggle('on', G.hide);
-    $('#recFast').hidden = !MU() || !!G.manual;
-    $('#recFast').classList.toggle('on', fast());
-    $('#recFast').setAttribute('aria-pressed', fast());
     $('#recHide').setAttribute('aria-pressed', G.hide);
     // this aya's share of the bar, like the player
     $('#recProg').style.transform = `scaleX(${bl ? 0 : G.pos >= G.words.length ? 1 : w.wi / w.of})`;
@@ -2549,10 +2526,9 @@ const Recite = (() => {
   const setting = id => !!store.get('recite.' + id, SET_ON[id] ?? false);
   // the tajweed rules checked while reciting (match.js)
   // (a fast reading, hadr: no tajweed checked, nor letters told from their like; match.js opt.fast)
-  // (this session's: begun as the setting says, then as the reader's pace and «سريع» turn it)
   // (the session's own to its end, the last aya judged at «إنهاء» too; and an aya found by the header
   // mic after one, read at that one's pace)
-  const fast = () => G ? !!G.fast : setting('fastOn');
+  const fast = () => false; // (the fast mode, removed: every reading checked in full)
   const tjRules = () => fast() || light() ? { madd: false, ghunna: false, munfasil: false, over: false, pace: pace() }
     : { madd: setting('tjMadd'), ghunna: setting('tjGhunna'), munfasil: setting('tjMunfasil'), over: setting('tjOver'), pace: pace() };
   // how this reader holds a natural madd, from their own readings (match.js: rules.pace), in
@@ -3332,7 +3308,6 @@ const Recite = (() => {
         ${toggle('sound', 'صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة')}
         ${toggle('blind', 'تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات')}
         ${toggle('weak', 'مواضع الضعف في المصحف', 'خط منقّط خفيف تحت كلمات أخطأت فيها')}
-        ${byMic() ? toggle('fastOn', 'القراءة السريعة', 'كل جلسة تبدأ بها. وتعمل وحدها إن أسرعت، وتتوقف إن عدت إلى قراءتك المعتادة، أو بزر «سريع»: يُعلَّم فيها ما تجاوزته أو قرأته بكلمة أخرى، والحركة إن سُمعت الكلمة واضحة؛ ولا يُفحص المدّ ولا الغنّة ولا الحروف المتقاربة') : ''}
         ${byMic() ? `<div class="group-label">التجويد</div>
         ${toggle('tjMadd', 'المدّ', 'يُعلَّم المدّ الطبيعي إن قُصِر، والمتصل واللازم إن لم يُمَدّا')}
         ${setting('tjMadd') ? toggle('tjMunfasil', 'المدّ المنفصل أربع حركات', 'قراءة الشاطبية؛ إن تركتها مطفأة فالقصر جائز') : ''}
@@ -3730,12 +3705,6 @@ const Recite = (() => {
     G.hide = !G.hide;
     store.set('recite.hide', G.hide);
     paint(); paintBar();
-  };
-  // a fast reading (hadr), turned on or off at any moment; what is said from then on is judged so
-  $('#recFast').onclick = () => {
-    if (!G) return;
-    G.ownAt = Date.now();
-    setFast(!fast(), !fast() ? 'القراءة السريعة: بلا فحص للمدّ والغنّة' : 'عاد الفحص الكامل');
   };
   $('#recStop').onclick = () => { if (!G) return; if (G.pos) finish(); else cancel(); };
   // the microphone put away, or taken up again
