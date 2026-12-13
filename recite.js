@@ -988,15 +988,16 @@ const Recite = (() => {
       const after = z => !m.rec || (m.stopF != null && m.at?.length ? z?.at && frame(z.at[0]) > m.stopF + REC_REACT : Date.now() - m.stopAt > REC_GRACE);
       // (after a stop: the word looked for anywhere in what is said since, as the first word read, what
       // comes before it free — the word again at once, or the aya from its start — and taken the moment
-      // it is heard, in the tentative letters too. Nothing heard after a stop is held back from finding
-      // it: only from stopping the reader again)
+      // it is heard, in the tentative letters too. Whatever is said after the stop finds it, at once (the
+      // moment's wait is only before stopping the reader again); what was heard before it, never)
+      const since = z => !m.rec || m.stopF == null || !m.at?.length || (z?.at && frame(z.at[0]) > m.stopF);
       let y2 = y;
       if (m.rec && x.state !== 'ok') {
         const c1 = Mu.expect(G.ayas[m.c], k - m.starts[m.c]), e1 = nx != null ? Mu.expect2(c1, Mu.expect(nx)) : c1;
         const look = f => Match.words(e1, sub, f, done, { fast: quick, freeLead: true, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
         let s1 = look(fin);
         if (s1[0].state === 'hear' && withTent && !settle && fin < sub.length) { const t1 = look(sub.length); if (t1[0].state === 'ok') s1 = t1; }
-        if (s1[0].state === 'ok' || (s1[0].state === 'err' && !STOP_ON.has(s1[0].type))) { x = s1[0]; y2 = s1[1]; }
+        if ((s1[0].state === 'ok' || (s1[0].state === 'err' && !STOP_ON.has(s1[0].type))) && since(s1[0])) { x = s1[0]; y2 = s1[1]; }
       }
       const soft = x.state === 'err' && !STOP_ON.has(x.type);
       let ok = x.state === 'ok' || soft;
