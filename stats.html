@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>الإحصاءات</title>
+<style>
+  :root {
+    --paper: #f8f4ec; --surface: #fffdf9; --ink: #1d1a16; --muted: #6c655b; --faint: #a0978a;
+    --line: rgba(74, 56, 28, .11); --tint: rgba(74, 56, 28, .055); --accent: #1f5a47; --accent-2: rgba(31, 90, 71, .35); --danger: #b0372b;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #14120f; --surface: #1c1915; --ink: #ece5d6; --muted: #a39b8b; --faint: #776f63;
+      --line: rgba(255, 240, 210, .09); --tint: rgba(255, 240, 210, .06); --accent: #7cc3a3; --accent-2: rgba(124, 195, 163, .4); --danger: #e0786c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px 40px; }
+  main { max-width: 860px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 0 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  button { font: inherit; color: var(--accent); background: none; border: .5px solid var(--line); border-radius: 10px; padding: 4px 12px; cursor: pointer; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .tile, .card { background: var(--surface); border: .5px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 28px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--muted); font-size: 13px; }
+  .tile small { display: block; color: var(--faint); font-size: 11px; margin-top: 2px; }
+  .card { margin-bottom: 14px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .grid2 .card { margin-bottom: 0; }
+  .grid2 + .card, .grid2 { margin-bottom: 14px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--muted); font-size: 10px; }
+  .bar { fill: var(--accent); } .bar2 { fill: var(--accent-2); }
+  .rows { display: grid; gap: 7px; }
+  .row { display: grid; grid-template-columns: 7.5em 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
+  .row i { display: block; height: 8px; border-radius: 4px; background: var(--tint); overflow: hidden; }
+  .row i::after { content: ""; display: block; height: 100%; width: var(--w); background: var(--accent); border-radius: 4px; }
+  .row em { font-style: normal; color: var(--muted); text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 5.5em; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--accent); margin-left: 5px; vertical-align: -1px; }
+  .legend span.n::before { background: var(--accent-2); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 4px; border-bottom: .5px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .msg { background: var(--surface); border: .5px solid var(--line); border-radius: 16px; padding: 18px; }
+  .err { color: var(--danger); }
+  .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--paper); font-size: 12px; padding: 4px 8px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -120%); }
+</style>
+</head>
+<body>
+<main>
+  <header><div><h1>الإحصاءات</h1><div class="sub" id="when"></div></div><button id="again" hidden>تحديث</button></header>
+  <div id="out"><div class="msg">جارٍ التحميل…</div></div>
+</main>
+<div class="tip" id="tip" hidden></div>
+<script>
+'use strict';
+// Who uses the app (app.js: Stats). Read with the app's own sign-in (sync.js): only the owner's
+// accounts may read stats/ (the Realtime Database's rules). The recitation server's totals from its /stats.
+const KEY = 'AIzaSyAi2yjHuXm5V6pJnqcKuFbdbSDBpVickVQ';
+const DB = 'https://quran-app-sync-default-rtdb.europe-west1.firebasedatabase.app/stats';
+const VOICE = ['https://129-159-129-114.nip.io', 'https://129-159-129-114.sslip.io'];
+const $ = s => document.querySelector(s);
+const ar = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+const num = n => ar(Math.round(n).toLocaleString('en-US').replace(/,/g, '٬'));
+const pct = (a, b) => b ? ar(Math.round(100 * a / b)) + '٪' : '—';
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const day = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(t));
+const back = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
+const short = d => ar(+d.slice(8)) + '/' + ar(+d.slice(5, 7));
+const KINDS = { iphone: 'آيفون', ipad: 'آيباد', android: 'أندرويد (هاتف)', atablet: 'أندرويد (لوحي)', windows: 'ويندوز', mac: 'ماك', linux: 'لينكس', other: 'غير ذلك' };
+const PARTS = { tasmee: 'التسميع', 'hifz-tq': 'تسميع المراجعة', tqpanel: 'لوحة التسميع', listen: 'الاستماع', tafsir: 'التفسير', search: 'البحث',
+  suras: 'فهرس السور', hifz: 'الحفظ', adhkar: 'الأذكار', hadith: 'الحديث', marks: 'العلامات', prayer: 'الصلاة', settings: 'الإعدادات' };
+
+async function token() {
+  let a; try { a = JSON.parse(localStorage.getItem('q.sync.auth')); } catch {}
+  if (!a) throw Object.assign(new Error('out'), { out: true });
+  if (Date.now() < a.exp) return a.id;
+  const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: a.refresh }) });
+  const j = await r.json();
+  if (!r.ok) throw Object.assign(new Error('out'), { out: true });
+  Object.assign(a, { id: j.id_token, refresh: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 - 60e3 });
+  localStorage.setItem('q.sync.auth', JSON.stringify(a));
+  return a.id;
+}
+async function get(path, q = '') {
+  const r = await fetch(`${DB}/${path}.json?auth=${encodeURIComponent(await token())}${q}`);
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error('denied'), { denied: true });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return await r.json() || {};
+}
+async function voice() {
+  for (const u of VOICE) { try { const r = await fetch(u + '/stats', { cache: 'no-store' }); if (r.ok) return await r.json(); } catch {} }
+  return null;
+}
+
+// bars: one a day; [{d, a, b}] (b: the part of a drawn lighter, at its foot)
+function bars(list, label) {
+  const W = 600, H = 150, pad = 18, max = Math.max(1, ...list.map(x => x.a)), bw = W / list.length;
+  const y = v => H - pad - (H - pad - 6) * v / max;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  for (const t of [max, Math.round(max / 2)]) s += `<line x1="0" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${W}" y="${y(t) - 3}" text-anchor="end">${ar(t)}</text>`;
+  list.forEach((x, i) => {
+    const xx = W - (i + 1) * bw + bw * .15, w = bw * .7; // (the newest at the right end)
+    s += `<g data-tip="${esc(short(x.d) + ' · ' + label(x))}"><rect x="${W - (i + 1) * bw}" y="0" width="${bw}" height="${H - pad}" fill="transparent"/>`;
+    if (x.a) s += `<rect class="bar" x="${xx}" y="${y(x.a)}" width="${w}" height="${H - pad - y(x.a)}" rx="2"/>`;
+    if (x.b) s += `<rect class="bar2" x="${xx}" y="${y(x.b)}" width="${w}" height="${H - pad - y(x.b)}" rx="2"/>`;
+    s += '</g>';
+    if (i % Math.ceil(list.length / 8) === 0) s += `<text x="${xx + w / 2}" y="${H - 4}" text-anchor="middle">${short(x.d)}</text>`;
+  });
+  return s + '</svg>';
+}
+const rows = (pairs, total) => `<div class="rows">${pairs.map(([name, n]) => `<div class="row"><span>${esc(name)}</span><i style="--w:${total ? 100 * n / total : 0}%"></i><em>${num(n)} · ${pct(n, total)}</em></div>`).join('')}</div>`;
+const tile = (n, label, note = '') => `<div class="tile"><b>${n}</b><span>${label}</span>${note ? `<small>${note}</small>` : ''}</div>`;
+const hm = s => { const m = Math.round(s / 60); return m >= 60 ? `${ar(Math.floor(m / 60))} س ${ar(m % 60)} د` : `${ar(m)} د`; };
+
+async function load() {
+  const out = $('#out');
+  try {
+    const today = day(), from = back(today, 89);
+    const [users, days, v] = await Promise.all([get('users'), get('days', `&orderBy="$key"&startAt="${from}"`), voice()]);
+    const D = n => days[back(today, n)] || {};
+    const uniq = n => { const s = new Set(); for (let i = 0; i < n; i++) for (const id in D(i)) s.add(id); return s; };
+    const ids = Object.keys(users), old = ids.filter(id => users[id] === 'old').length;
+    const t0 = D(0), t1 = D(1), n0 = Object.keys(t0).length, n1 = Object.keys(t1).length;
+    const newOn = d => Object.values(days[d] || {}).filter(x => x.n).length;
+    const opens = d => Object.values(days[d] || {}).reduce((a, x) => a + (x.o || 0), 0);
+    const w7 = uniq(7), m30 = uniq(30);
+    let avg7 = 0; for (let i = 1; i <= 7; i++) avg7 += Object.keys(D(i)).length; avg7 /= 7;
+    // came back: devices new 2-30 days ago seen again on a later day
+    let came = 0, cameOf = 0;
+    for (let i = 2; i <= 30; i++) {
+      const d = back(today, i);
+      for (const id in D(i)) if (D(i)[id].n) { cameOf++; for (let j = i - 1; j >= 0; j--) if (D(j)[id]) { came++; break; } }
+    }
+    const last30 = [...Array(30)].map((_, i) => back(today, i));
+    // kinds and parts over the 30 days, each device once
+    const kind = {}, parts = {}; let inst = 0;
+    for (const id of m30) {
+      let k = 'other', ins = false; const p = new Set();
+      for (const d of last30) { const x = days[d]?.[id]; if (!x) continue; if (x.k) k = x.k; if (x.i) ins = true; for (const f in x.f || {}) p.add(f); }
+      kind[k] = (kind[k] || 0) + 1; if (ins) inst++; for (const f of p) parts[f] = (parts[f] || 0) + 1;
+    }
+    const partsToday = {}; for (const x of Object.values(t0)) for (const f in x.f || {}) partsToday[f] = (partsToday[f] || 0) + 1;
+    const sortP = o => Object.entries(o).sort((a, b) => b[1] - a[1]);
+    const first = Object.keys(days).sort()[0];
+
+    let h = `<div class="tiles">
+      ${tile(num(n0), 'اليوم', `${num(newOn(today))} جديد · ${num(opens(today))} فتح`)}
+      ${tile(num(n1), 'أمس', `${num(newOn(back(today, 1)))} جديد · ${num(opens(back(today, 1)))} فتح`)}
+      ${tile(num(w7.size), 'آخر ٧ أيام', `معدل اليوم ${num(avg7)}`)}
+      ${tile(num(m30.size), 'آخر ٣٠ يومًا')}
+      ${tile(num(ids.length), 'كل الأجهزة', `${num(ids.length - old)} جديد منذ بدء العدّ · ${num(old)} قبله`)}
+      ${tile(pct(came, cameOf), 'عادوا بعد أول يوم', cameOf ? `${num(came)} من ${num(cameOf)} جهاز جديد` : 'لا يكفي بعد')}
+    </div>
+    <div class="card"><h2>الأجهزة كل يوم (٣٠ يومًا)</h2>
+      ${bars(last30.map(d => ({ d, a: Object.keys(days[d] || {}).length, b: newOn(d) })), x => `${ar(x.a)} جهاز، ${ar(x.b)} جديد`)}
+      <div class="legend"><span>عائد</span><span class="n">جديد</span></div></div>
+    <div class="grid2">
+      <div class="card"><h2>ما استُعمل — آخر ٣٠ يومًا</h2>${rows(sortP(parts).map(([f, n]) => [PARTS[f] || f, n]), m30.size)}</div>
+      <div class="card"><h2>ما استُعمل اليوم</h2>${n0 ? rows(sortP(partsToday).map(([f, n]) => [PARTS[f] || f, n]), n0) : '<span class="sub">لا أحد بعد</span>'}</div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>نوع الجهاز — آخر ٣٠ يومًا</h2>${rows(sortP(kind).map(([k, n]) => [KINDS[k] || k, n]), m30.size)}</div>
+      <div class="card"><h2>مثبّت على الشاشة الرئيسية</h2>${rows([['مثبّت', inst], ['في المتصفح', m30.size - inst]], m30.size)}
+        <h2 style="margin-top:14px">مرات الفتح كل يوم</h2>${bars(last30.slice(0, 14).map(d => ({ d, a: opens(d) })), x => `${ar(x.a)} فتح`)}</div>
+    </div>`;
+
+    if (v) {
+      const hist = [...v.history, v.today].filter(Boolean), byDay = Object.fromEntries(hist.map(x => [x.day, x]));
+      const t = v.today || {}, l30 = last30.map(d => byDay[d] || { day: d, readers: 0, seconds: 0 });
+      const sum = l30.reduce((a, x) => a + x.seconds, 0);
+      h += `<div class="card"><h2>خادم التسميع</h2>
+        <div class="tiles">
+          ${tile(num(t.readers || 0), 'قرّاء اليوم', `الآن ${num(t.now || 0)}${t.waitingNow ? ` · ينتظر ${num(t.waitingNow)}` : ''}`)}
+          ${tile(hm(t.seconds || 0), 'قراءة اليوم', `${num(t.sessions || 0)} جلسة · أعلى معًا ${num(t.peak || 0)}`)}
+          ${tile(hm(sum), 'قراءة آخر ٣٠ يومًا')}
+          ${tile(num(t.waited || 0), 'انتظروا اليوم', `أتمّ الساعتين ${num(t.over || 0)}`)}
+        </div>
+        ${bars(l30.map(x => ({ d: x.day, a: x.readers })), x => `${ar(x.a)} قارئ`)}
+        <div class="sub">بدأ حفظ أيام الخادم في ١٥/١٢/٢٠٢٦</div></div>`;
+    } else h += `<div class="card"><h2>خادم التسميع</h2><span class="sub">تعذّر الوصول إليه</span></div>`;
+
+    h += `<div class="sub">العدّ من ${first ? short(first) : 'اليوم'} · جهاز = متصفح على جهاز (من يستعمل جهازين يُعدّ مرتين، ومن مسح بيانات المتصفح يُعدّ جديدًا) · الأيام بتوقيت القدس</div>`;
+    out.innerHTML = h;
+    $('#when').textContent = 'حُدّث ' + new Date().toLocaleTimeString('ar', { hour: 'numeric', minute: '2-digit' });
+    $('#again').hidden = false;
+  } catch (e) {
+    out.innerHTML = e.out ? `<div class="msg">ادخل أولًا في التطبيق بحسابك (الإعدادات ← المزامنة) على هذا الجهاز، ثم افتح هذه الصفحة.</div>`
+      : e.denied ? `<div class="msg err">هذا الحساب لا يحق له رؤية الإحصاءات.</div>`
+      : `<div class="msg err">تعذّر التحميل: ${esc(e.message)}</div>`;
+  }
+}
+$('#again').onclick = load;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#again').hidden) load(); });
+const tip = $('#tip');
+document.addEventListener('pointermove', e => {
+  const g = e.target.closest?.('[data-tip]');
+  if (!g) { tip.hidden = true; return; }
+  tip.textContent = g.dataset.tip; tip.hidden = false; tip.style.left = Math.max(60, Math.min(innerWidth - 60, e.clientX)) + 'px'; tip.style.top = e.clientY + 'px';
+});
+load();
+</script>
+</body>
+</html>

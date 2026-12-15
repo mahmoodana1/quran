@@ -7,7 +7,7 @@
 // requests data with ?v=N, so bumping DATA_VERSION there fetches new copies.
 // Hafs page fonts (verses.quran.foundation) are cached as pages are opened.
 // Recitation audio: see audioResponse below.
-const VERSION = 'quran-v245';
+const VERSION = 'quran-v246';
 const TAFSIR = 'tafsir-saadi';
 // the other tafsirs (app.js: TAFASIR), an aya at a time from GitHub, kept once read, across versions
 const TAFSIR_MORE = 'tafsir-more';
@@ -144,6 +144,7 @@ self.addEventListener('fetch', e => {
     }));
     return;
   }
+  if (url.pathname.endsWith('/stats.html')) return; // (the owner's stats page: always fresh, never kept)
   const assets = /\/(data|fonts)\//.test(url.pathname);
   e.respondWith(caches.open(assets ? MUSHAF : VERSION).then(async c => {
     if (assets) {

@@ -580,6 +580,7 @@ const Recite = (() => {
   // from an aya to the end of its surah, or just the ayas given (a review or a test);
   // opts.test hides the words, opts.seed is the phrase that found the aya (bubble)
   function start(from, review, opts = {}) {
+    if (!opts.carry && !opts.restore) Stats.use(review ? 'hifz-tq' : 'tasmee');
     // (a surah carried on into the next: the session goes on as it is, never prepared again)
     // a reading going on (into the next surah, found by reciting) or a session brought back paused only needs the
     // model; anything else the reader begins is checked first, on its screen (withModel → prep)

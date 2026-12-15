@@ -85,6 +85,57 @@ const store = {
   set(k, v) { try { localStorage.setItem('q.' + k, JSON.stringify(v)); } catch {} },
 };
 
+// ---- how many use the app (read on stats.html): once a day each device says it opened the app, and
+// which parts of it were used that day. Only a random id kept on the device (q.stats.id, not synced,
+// nothing of the reader's), its kind of device and whether the app is installed. In the sync project's
+// Realtime Database under stats/ (anyone may add, only the owner may read)
+const Stats = (() => {
+  const DB = 'https://quran-app-sync-default-rtdb.europe-west1.firebasedatabase.app/stats';
+  const on = /\.github\.io$/.test(location.hostname) && !navigator.webdriver && !/[?&]nostats\b/.test(location.search);
+  const day = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  const ua = navigator.userAgent;
+  const kind = /iPhone|iPod/.test(ua) ? 'iphone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ipad'
+    : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'android' : 'atablet') : /Windows/.test(ua) ? 'windows' : /Macintosh/.test(ua) ? 'mac' : /Linux|CrOS/.test(ua) ? 'linux' : 'other';
+  const send = (method, path, v) => fetch(`${DB}/${path}.json`, { method, body: JSON.stringify(v), keepalive: true }).then(r => r.ok, () => false);
+  let id = store.get('stats.id', ''), said = null, waiting = []; // said: { d: day, f: [parts told of] }
+  async function hello() {
+    if (!on) return;
+    const d = day();
+    said = store.get('stats.day', null);
+    if (!said || said.d !== d) said = { d, f: [], n: 0 };
+    if (!id) {
+      // a device that had the app before this count began is an old reader, not a new one
+      let before = false;
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('q.') && !k.startsWith('q.stats.') && k !== 'q.ui.panel') { before = true; break; } }
+      id = [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, '0')).join('');
+      store.set('stats.id', id);
+      store.set('stats.first', before ? 'old' : d);
+    }
+    const first = store.get('stats.first', d);
+    if (!store.get('stats.joined', false) && await send('PUT', `users/${id}`, first)) store.set('stats.joined', true);
+    const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    // opens counted every time; the rest once a day
+    const ok = await send('PATCH', `days/${d}/${id}`, { o: { '.sv': { increment: 1 } }, k: kind, i: installed, n: first === d });
+    if (ok) { said.n++; store.set('stats.day', said); }
+    const w = waiting; waiting = [];
+    for (const f of w) use(f);
+  }
+  // a part of the app used today (once a day each; told again another day)
+  let busy = false;
+  async function use(f) {
+    if (!on) return;
+    if (!said || busy) { if (!waiting.includes(f)) waiting.push(f); return; }
+    if (said.d !== day()) { busy = true; waiting.push(f); try { await hello(); } finally { busy = false; } return; }
+    if (said.f.includes(f)) return;
+    said.f.push(f);
+    if (await send('PUT', `days/${said.d}/${id}/f/${f}`, true)) store.set('stats.day', said);
+    else said.f.splice(said.f.indexOf(f), 1);
+  }
+  // the app left open into another day: counted for that day too
+  const again = () => { if (said && said.d !== day()) hello(); };
+  return { hello, use, again };
+})();
+
 // dev mode, turned on at the foot of the settings: this device only (q.ui.dev: not synced, not in a
 // backup). Changes to try out go behind isDev() in code, or html.dev in the styles
 const isDev = () => document.documentElement.classList.contains('dev');
@@ -1875,6 +1926,7 @@ function sync() {
 }
 
 async function playFrom(ai) {
+  Stats.use('listen');
   if (typeof Recite !== 'undefined') Recite.cancel();
   stopAudio(false);
   const run = ++P.run;
@@ -2046,6 +2098,7 @@ $('#tfBody').addEventListener('click', e => {
 });
 
 async function openTafsir(ai, mode = tfMode) {
+  Stats.use('tafsir');
   // (the causes of revelation are at the head of the tafsir now: asked for, it opens there with them unfolded)
   const whyOpen = mode === 'asbab';
   if (whyOpen) mode = 'tafsir';
@@ -3339,6 +3392,7 @@ function search(raw) {
   buildIndex();
   const q = toLatinDigits(raw.trim());
   if (!q) return [];
+  Stats.use('search');
   const nums = (q.match(/\d+/g) || []).map(Number);
   const text = q.replace(/[\d:：.,،\-]+/g, ' ').trim();
   const results = [];
@@ -3532,6 +3586,7 @@ function shortcuts(raw) {
 }
 
 function renderSheet() {
+  if (!$('#sheet').hidden) Stats.use(tab === 'recite' ? 'tqpanel' : tab);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const body = $('#sheetBody');
   const q = $('#q').value;
@@ -4066,6 +4121,8 @@ $('#doneLater').onclick = () => hide($('#done'));
     Recite.prepResume(); // a recitation being prepared when an update was applied
     if (typeof Sync !== 'undefined') Sync.start(); // signed in: what the other devices have
     Extras.boot();
+    setTimeout(() => Stats.hello(), 2000); // (counted: how many use the app)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) Stats.again(); });
     // and the search's text, when the phone is idle (so search is instant, and works offline)
     (self.requestIdleCallback || setTimeout)(() => loadEmlaey().catch(() => {}), { timeout: 4000 });
   } catch (err) {

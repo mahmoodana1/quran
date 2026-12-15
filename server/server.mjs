@@ -101,10 +101,26 @@ const day = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' 
 mkdirSync(DATA, { recursive: true });
 let usage = { day: day(), ids: {} };
 try { usage = JSON.parse(readFileSync(join(DATA, 'usage.json'), 'utf8')); } catch {}
-const used = id => { if (usage.day !== day()) usage = { day: day(), ids: {} }; return usage.ids[id] || 0; };
+// each day's totals kept once it is over (history.json, for the app's stats page: no reader's id in it)
+let history = [];
+try { history = JSON.parse(readFileSync(join(DATA, 'history.json'), 'utf8')); } catch {}
+const summary = u => ({ day: u.day, readers: Object.keys(u.ids).length, seconds: Math.round(Object.values(u.ids).reduce((a, b) => a + b, 0)),
+  sessions: u.sess || 0, peak: u.peak || 0, waited: u.waited || 0, over: Object.values(u.ids).filter(x => x >= LIMIT_S).length });
+function newDay() {
+  if (usage.day !== day()) {
+    if (Object.keys(usage.ids).length || usage.sess) {
+      history = history.filter(h => h.day !== usage.day).concat(summary(usage)).slice(-1000);
+      writeFileSync(join(DATA, 'history.json.tmp'), JSON.stringify(history));
+      renameSync(join(DATA, 'history.json.tmp'), join(DATA, 'history.json'));
+    }
+    usage = { day: day(), ids: {} }; dirty = true;
+  }
+}
+const used = id => { newDay(); return usage.ids[id] || 0; };
 const left = id => Math.max(0, LIMIT_S - used(id));
 let dirty = false;
 setInterval(() => {
+  newDay();
   if (!dirty) return;
   dirty = false;
   writeFileSync(join(DATA, 'usage.json.tmp'), JSON.stringify(usage));
@@ -128,9 +144,11 @@ function admit(s) {
     const out = prio(s) && [...sessions].filter(o => !prio(o)).sort((a, b) => a.live - b.live || a.heard - b.heard)[0];
     if (out) bump(out, 'prio'); else why = 'full';
   }
+  if (why && !waiting.has(s)) { newDay(); usage.waited = (usage.waited || 0) + 1; dirty = true; }
   if (why) { waiting.add(s); send(s, { type: 'welcome', wait: true, why, left: Math.round(left(s.id)), limit: LIMIT_S }); return; }
   waiting.delete(s);
   sessions.add(s);
+  newDay(); usage.sess = (usage.sess || 0) + 1; usage.peak = Math.max(usage.peak || 0, sessions.size); dirty = true;
   s.worker = take();
   s.worker.on('message', d => {
     if (d.type === 'ready' || d.type === 'progress') return;
@@ -178,6 +196,13 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
     if (!/^[\w-]{6,64}$/.test(id)) { res.end('{}'); return; }
     res.end(JSON.stringify({ left: Math.round(left(id)), limit: LIMIT_S, prioBusy: prioActive({}), full: sessions.size >= MAX_WORKERS }));
+    return;
+  }
+  // how much التسميع is used: each day's totals, and today's so far (stats.html)
+  if (req.url === '/stats') {
+    newDay();
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ history, today: { ...summary(usage), now: sessions.size, waitingNow: waiting.size }, limit: LIMIT_S }));
     return;
   }
   res.writeHead(404); res.end();
