@@ -103,6 +103,7 @@ const Stats = (() => {
     const d = day();
     said = store.get('stats.day', null);
     if (!said || said.d !== d) said = { d, f: [], n: 0 };
+    id = store.get('stats.id', id); // (another tab may have made it already)
     if (!id) {
       // a device that had the app before this count began is an old reader, not a new one
       let before = false;
@@ -2978,7 +2979,7 @@ async function saveBackup() {
   const data = {};
   for (let k = 0; k < localStorage.length; k++) {
     const key = localStorage.key(k);
-    if (key.startsWith('q.') && !key.startsWith('q.upd.') && !key.startsWith('q.ui.') && !key.startsWith('q.sync.')) data[key] = localStorage.getItem(key);
+    if (key.startsWith('q.') && !key.startsWith('q.upd.') && !key.startsWith('q.ui.') && !key.startsWith('q.sync.') && !key.startsWith('q.stats.')) data[key] = localStorage.getItem(key);
   }
   const d = new Date(), name = `quran-backup-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}.json`;
   const file = new File([JSON.stringify({ app: 'quran', v: 1, t: Date.now(), data })], name, { type: 'application/json' });
@@ -2998,7 +2999,7 @@ function loadBackup() {
     try {
       const j = JSON.parse(await inp.files[0].text());
       if (j?.app !== 'quran' || !j.data) throw 0;
-      for (const [k, v] of Object.entries(j.data)) if (k.startsWith('q.') && !k.startsWith('q.sync.') && typeof v === 'string') localStorage.setItem(k, v);
+      for (const [k, v] of Object.entries(j.data)) if (k.startsWith('q.') && !k.startsWith('q.sync.') && !k.startsWith('q.stats.') && typeof v === 'string') localStorage.setItem(k, v); // (the device's own count id never carried to another)
       localStorage.setItem('q.sync.push', '1'); // (signed in: what was restored is what the other devices get, sync.js)
       store.set('rec.alive', null);
       $('#loading').textContent = 'استُعيدت بياناتك…';
@@ -4113,6 +4114,7 @@ $('#doneLater').onclick = () => hide($('#done'));
     const pf = pageFonts[S.page]?.promise;
     await Promise.race([pf, new Promise(r => setTimeout(r, 1500))]).catch(() => {});
     firstPainted();
+    Stats.hello(); // (counted at once: a short visit is a visit)
     loadLater();
     await Promise.all([R.textReady, laterP]);
     prefetchFonts(); // (now the pages either side too)
@@ -4121,7 +4123,6 @@ $('#doneLater').onclick = () => hide($('#done'));
     Recite.prepResume(); // a recitation being prepared when an update was applied
     if (typeof Sync !== 'undefined') Sync.start(); // signed in: what the other devices have
     Extras.boot();
-    setTimeout(() => Stats.hello(), 2000); // (counted: how many use the app)
     document.addEventListener('visibilitychange', () => { if (!document.hidden) Stats.again(); });
     // and the search's text, when the phone is idle (so search is instant, and works offline)
     (self.requestIdleCallback || setTimeout)(() => loadEmlaey().catch(() => {}), { timeout: 4000 });
