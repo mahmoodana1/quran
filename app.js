@@ -2061,6 +2061,8 @@ const TAFASIR = [
   ['jalalayn', 'تفسير الجلالين', 'المحلي والسيوطي', 'موجز', 'ar-tafsir-al-jalalayn'],
   ['saadi', 'تفسير السعدي', 'ت ١٣٧٦هـ', 'متوسط', null],
   ['baghawi', 'تفسير البغوي', 'ت ٥١٦هـ', 'متوسط', 'ar-tafsir-al-baghawi'],
+  // (the last field: whose it is, for a tafsir with no file for the ayas he left without comment)
+  ['juzay', 'التسهيل لعلوم التنزيل', 'ابن جزي · ت ٧٤١هـ', 'متوسط', 'tafsir-ibn-juzay', 'ابن جزي'],
   ['wasit', 'التفسير الوسيط', 'محمد سيد طنطاوي', 'متوسط', 'ar-tafsir-al-wasit'],
   ['ibnkathir', 'تفسير ابن كثير', 'ت ٧٧٤هـ', 'مطوّل', 'ar-tafsir-ibn-kathir'],
   ['tabari', 'تفسير الطبري', 'ت ٣١٠هـ', 'مطوّل', 'ar-tafsir-al-tabari'],
@@ -2070,9 +2072,10 @@ const TAFASIR = [
 const tafsirNow = () => TAFASIR.find(t => t[0] === store.get('tafsir', 'saadi')) || TAFASIR[3];
 const TF_BASE = 'https://raw.githubusercontent.com/spa5k/tafsir_api/main/tafsir/';
 const moreFiles = new Map();
+const leavesAyas = slug => !!TAFASIR.find(t => t[4] === slug)?.[5];
 function moreTafsir(slug, s, n) {
   const k = `${slug}/${s}/${n}`;
-  if (!moreFiles.has(k)) moreFiles.set(k, fetch(`${TF_BASE}${k}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+  if (!moreFiles.has(k)) moreFiles.set(k, fetch(`${TF_BASE}${k}.json`).then(r => { if (r.status === 404 && leavesAyas(slug)) return ''; if (!r.ok) throw new Error(r.status); return r.text(); })
     .then(t => { try { return (JSON.parse(t).text || '').trim(); } catch { return ''; } })
     .catch(e => { moreFiles.delete(k); throw e; }));
   return moreFiles.get(k);
@@ -2084,6 +2087,8 @@ function moreHTML(t) {
 }
 // an aya's text in a tafsir that comments on several ayas together: found on the first of them
 async function moreFor(slug, s, n) {
+  // (Ibn Juzayy's is given again on every aya of a group: one without it he said nothing on)
+  if (leavesAyas(slug)) return { t: await moreTafsir(slug, s, n), from: n };
   for (let m = n; m >= Math.max(1, n - 12); m--) {
     const t = await moreTafsir(slug, s, m);
     if (t) return { t, from: m };
@@ -2153,7 +2158,8 @@ async function openTafsir(ai, mode = tfMode) {
       }
       if (tfAya !== ai || tfMode !== 'tafsir') return;
       body.replaceChildren(why, sanad);
-      body.insertAdjacentHTML('beforeend', html || `<div class="tf-wait">لم يتكلم ${tn[1]} على هذه الآية بعينها</div>`);
+      if (tn[0] === 'juzay') body.append(juzayIntro());
+      body.insertAdjacentHTML('beforeend', html || `<div class="tf-wait">لم يتكلم ${tn[5] || tn[1]} على هذه الآية بعينها</div>`);
       body.insertAdjacentHTML('beforeend', `<p class="si-src">${tn[1]} · ${tn[2]}</p>`);
       body.scrollTop = 0;
       // the next aya's, asked for now: going on is instant
@@ -2298,6 +2304,35 @@ $('#tfBody').addEventListener('click', e => {
   const n = e.target.closest('[data-sn]'); if (n) sanadPick(n.closest('.sn-tree'), n.dataset.sn);
 });
 $('#tfBody').addEventListener('toggle', e => { if (e.target.classList?.contains('tf-sanad')) { store.set('tf.sanad', e.target.open); sanadHTMLc = null; } }, true);
+
+// ---- Ibn Juzayy's introduction to his tafsir, a folded note over it: his preface, the twelve chapters on
+// the sciences of the Quran, and the words that recur in it by letter (data/juzay-intro.json,
+// tools/juzay_intro.py); fetched as it is first unfolded, a chapter's text put in as it is opened
+const JUZAY_INTRO = 'data/juzay-intro.json?v=1';
+let juzayP = null;
+function juzayIntro() {
+  const el = document.createElement('details');
+  el.className = 'tf-why tf-intro';
+  el.innerHTML = `<summary><span class="tf-why-ic"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg></span><b>مقدمة ابن جزي</b><small>علوم القرآن ومعاني ألفاظه</small></summary><div class="tf-why-in"><div class="tf-wait">…</div></div>`;
+  const box = el.querySelector('.tf-why-in');
+  const row = (t, s, i) => `<details class="ji" data-ji="${i}"><summary><span><b>${esc(t)}</b>${s ? `<small>${esc(s)}</small>` : ''}</span></summary><div class="ji-in"></div></details>`;
+  const fill = async () => {
+    try {
+      const { parts } = await (juzayP ||= loadJSON(JUZAY_INTRO).catch(e => { juzayP = null; throw e; }));
+      const second = parts.findIndex(p => p[0] === 'المقدمة الثانية'), at = (a, b) => parts.slice(a, b).map((p, k) => row(p[0], p[1], a + k)).join('');
+      box.innerHTML = at(0, 1) + `<div class="tfm-g">${parts[1][0]}: علوم القرآن</div>` + at(2, second)
+        + `<div class="tfm-g">${parts[second][0]}: معاني الألفاظ</div>` + row('تمهيد', parts[second][1], second) + at(second + 1)
+        + '<p class="si-src">طبعة دار طيبة الخضراء · المكتبة الشاملة</p>';
+      box.querySelectorAll('.ji').forEach(d => d.addEventListener('toggle', () => {
+        const to = d.querySelector('.ji-in');
+        if (d.open && !to.firstChild) to.innerHTML = moreHTML(parts[+d.dataset.ji][2]);
+      }));
+      el.dataset.in = '1';
+    } catch { box.innerHTML = '<div class="tf-wait">تعذّر تحميل المقدمة — تحقق من الاتصال ثم افتحها مرة أخرى</div>'; }
+  };
+  el.addEventListener('toggle', () => { if (el.open && !el.dataset.in) fill(); });
+  return el;
+}
 
 // the tafsirs to choose from: under the sheet's subtitle, by length, the one read ticked
 function openTfMenu() {

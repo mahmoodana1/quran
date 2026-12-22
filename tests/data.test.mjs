@@ -134,3 +134,11 @@ test('hadith 7042: three of its ways given as «قوله» are mawquf, the marfu
   const marfu = h.c.findIndex(c => c.includes(746)); // أيوب السختياني
   assert.ok(!h.mw.includes(marfu));
 });
+
+test("Ibn Juzayy's introduction: his preface, twelve chapters, the words by letter, no footnote marks", () => {
+  const { parts } = JSON.parse(readFileSync(new URL('../data/juzay-intro.json', import.meta.url)));
+  assert.equal(parts.filter(p => p[0].startsWith('الباب ')).length, 12);
+  assert.equal(parts.filter(p => p[0].startsWith('حرف ')).length, 28);
+  assert.ok(parts[1][0] === 'المقدمة الأولى' && parts.some(p => p[0] === 'المقدمة الثانية'));
+  for (const [t, , text] of parts) assert.ok(text && !/[<>]|\([٠-٩]+\)/.test(text), t);
+});

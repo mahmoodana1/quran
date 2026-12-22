@@ -19,6 +19,8 @@ Static PWA: open it in Safari → Share → **Add to Home Screen**. It must be s
 - **Search**: surah names (Arabic/English, fuzzy), aya text (fuzzy, diacritics-insensitive),
   `2:255`, `البقرة ٢٥٥`, `baqara 255`, page numbers. Best match first; Enter jumps to it.
 - **Tafsir As-Sa'di** per aya (data/tafsir/<surah>.json, from spa5k/tafsir_api), downloadable for offline.
+  Others an aya at a time from the same source, chosen from the sheet's subtitle; with Ibn Juzayy's al-Tashil,
+  his introduction as a folded note over it (data/juzay-intro.json, tools/juzay_intro.py).
 - **Adhkar** (الأذكار): every chapter of Hisn al-Muslim (Sa'id al-Qahtani), text from the official
   hisnmuslim.com edition with each dhikr's source; morning, evening, after-prayer, sleep and waking
   adhkar are split one per card with their counts. Tap to count, swipe to move on, hold to finish one.
