@@ -42,7 +42,10 @@ ${NAME//,/, } {
   encode zstd gzip
   reverse_proxy 127.0.0.1:8790
 }
+# other sites on this VM (the taskvim hub) keep their own files here
+import /etc/caddy/conf.d/*.caddy
 CADDY
+sudo mkdir -p /etc/caddy/conf.d
 sudo systemctl daemon-reload
 sudo systemctl enable -q quran-voice caddy
 sudo systemctl restart quran-voice
