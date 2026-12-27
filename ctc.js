@@ -82,6 +82,82 @@ export function score(L, t0, t1, y) {
   return best;
 }
 
+// Each word of the text asked: how much better does it fit what was heard with one haraka another, or
+// one letter another, than as written? The likelihood of every way the text lies on the frames summed
+// (not the best path alone), one sound changed at a time. A gain counts only over the word with that
+// sound left out too (a haraka dropped at a pause fits no haraka, and is not another one). Frames before
+// the text and after it are anything, as in score().
+// words: each its sounds, written · ids: sound -> the model's id · har, let: the sounds put in each
+// other's place · -> per word { h, l }: [gain, the sound's place in the word, the sound heard] or null;
+// fit: the text's likelihood as written
+export function gains(L, t0, t1, words, ids, har, let_, long) {
+  const y = [], wof = [], pos = [];
+  words.forEach((w, wi) => { [...w].forEach((c, ci) => { const v = ids.get(c); if (v != null && v !== y[y.length - 1]) { y.push(v); wof.push(wi); pos.push(ci); } }); });
+  const T = t1 - t0, N = y.length, out = { fit: null, words: words.map(() => ({ h: null, l: null })) };
+  if (!N || T < 2) return out;
+  // states: 0 before the text, 2j+1 the blank before the sound j, 2j+2 that sound, 2N+1 the last blank, 2N+2 after the text
+  const S = 2 * N + 3, E = S - 1, V = L(t0).length, p = new Float64Array(T * V), any = new Float64Array(T);
+  for (let t = 0; t < T; t++) { const l = L(t0 + t); let top = -1e30; for (let v = 0; v < V; v++) { p[t * V + v] = Math.exp(l[v]); if (l[v] > top) top = l[v]; } any[t] = Math.exp(top - FILL); }
+  const em = (t, s) => s === 0 || s === E ? any[t] : s & 1 ? p[t * V] : p[t * V + y[(s >> 1) - 1]];
+  const A = new Float64Array(T * S), B = new Float64Array(T * S), cA = new Float64Array(T);
+  // forward (each frame scaled to sum 1)
+  for (let t = 0; t < T; t++) {
+    const o = t * S, q = o - S; let z = 0;
+    for (let s = 0; s < S; s++) {
+      let x = 0;
+      if (!t) x = s <= 2 ? 1 : 0;
+      else {
+        x = A[q + s];
+        if (s > 0) x += A[q + s - 1];
+        if (s > 1 && !(s & 1)) x += A[q + s - 2]; // (sound to sound; the last sound to after the text; before it to the first)
+      }
+      x *= em(t, s); A[o + s] = x; z += x;
+    }
+    if (!(z > 0)) return out;
+    cA[t] = z; for (let s = 0; s < S; s++) A[o + s] /= z;
+  }
+  // backward, by the same scales: A[t]·B[t] summed is the same at every t
+  for (let s = E - 2; s < S; s++) B[(T - 1) * S + s] = 1;
+  for (let t = T - 2; t >= 0; t--) {
+    const o = t * S, q = o + S;
+    for (let s = 0; s < S; s++) {
+      let x = B[q + s] * em(t + 1, s);
+      if (s + 1 < S) x += B[q + s + 1] * em(t + 1, s + 1);
+      if (s + 2 < S && !(s & 1)) x += B[q + s + 2] * em(t + 1, s + 2);
+      B[o + s] = x / cA[t + 1];
+    }
+  }
+  let as = 0;
+  for (let s = E - 2; s < S; s++) as += A[(T - 1) * S + s];
+  if (!(as > 0)) return out;
+  out.fit = Math.log(as); for (let t = 0; t < T; t++) out.fit += Math.log(cA[t]);
+  const H = new Set(har), C = new Set(let_), G = new Set(long);
+  for (let j = 0; j < N; j++) {
+    const u = y[j], isH = H.has(u) && !G.has(y[j + 1]), isL = C.has(u);
+    if (!isH && !isL) continue;
+    const s = 2 * j + 2, prev = y[j - 1], next = y[j + 1];
+    // into the sound at t, and out of it after t, whatever it is
+    const inB = t => t ? A[(t - 1) * S + s - 1] : j ? 0 : 1, inS = t => t ? A[(t - 1) * S + s - 2] : 0;
+    const outB = t => t + 1 < T ? B[(t + 1) * S + s + 1] * em(t + 1, s + 1) / cA[t + 1] : 1, outS = t => t + 1 < T ? B[(t + 1) * S + s + 2] * em(t + 1, s + 2) / cA[t + 1] : (j >= N - 1 ? 1 : 0);
+    // the sound left out: the one before it (or the blank) straight to the next
+    let none = j || N < 2 ? 0 : em(0, s + 2) * B[s + 2] / cA[0];
+    if (j < N - 1) for (let t = 0; t < T - 1; t++) none += (A[t * S + s - 1] + (prev === next ? 0 : A[t * S + s - 2])) * em(t + 1, s + 2) * B[(t + 1) * S + s + 2] / cA[t + 1];
+    const base = Math.log(Math.max(as, none, 1e-300)), slot = out.words[wof[j]], k = isH ? 'h' : 'l';
+    for (const v of isH ? har : let_) {
+      if (v === u) continue;
+      let r = 0, tot = 0;
+      for (let t = 0; t < T; t++) {
+        r = (r + inB(t) + (v === prev ? 0 : inS(t))) * p[t * V + v] / cA[t];
+        const last = t + 1 >= T;
+        tot += r * (last ? (j >= N - 1 ? 1 : 0) : outB(t) + (v === next ? 0 : outS(t)));
+      }
+      const g = Math.log(Math.max(tot, 1e-300)) - base;
+      if (!slot[k] || g > slot[k][0]) slot[k] = [g, pos[j], v];
+    }
+  }
+  return out;
+}
+
 // The reading as a path through the words of a stretch of text (the ayas around the one being
 // said): each word said in turn, or the reader going on from another place — the next word, a
 // few words on, a word or two back, or the first word of any aya (ayas left out, gone back to) —

@@ -853,6 +853,6 @@ const Match = (() => {
     }
     return true;
   }
-  return { words, whole, units, unitConf, unitAlts, charAt, text: u => u.map(i => CH[i]).join(''), pairType: pk => TYPES[PAIR.get(pk)] };
+  return { words, whole, units, alike: (a, b) => alike.has(a + b), unitConf, unitAlts, charAt, text: u => u.map(i => CH[i]).join(''), pairType: pk => TYPES[PAIR.get(pk)] };
 })();
 if (typeof module !== 'undefined') module.exports = Match;

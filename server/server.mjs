@@ -13,7 +13,7 @@
 // their time off for one within theirs.
 //
 // Protocol (WebSocket /v1). Client: JSON {type:'hello', id, v}, then the worker's messages as JSON
-// (load, rate, start, flush, score, path, recording); audio as binary: Float64 'at' then Int16 samples.
+// (load, rate, start, flush, score, gains, path, recording); audio as binary: Float64 'at' then Int16 samples.
 // Server: {type:'welcome', left, limit, wait, why} · {type:'quota', left, limit} · {type:'busy', why} ·
 // the worker's messages as JSON; a recording as binary Int16.
 import http from 'node:http';
@@ -255,7 +255,7 @@ wss.on('connection', (ws, req) => {
       s.live = true; s.heard = Date.now(); quota(s);
     }
     if (m.type === 'flush') s.live = false;
-    if (['rate', 'warm', 'start', 'flush', 'score', 'path', 'recording', 'times'].includes(m.type)) s.worker.postMessage(m);
+    if (['rate', 'warm', 'start', 'flush', 'score', 'gains', 'path', 'recording', 'times'].includes(m.type)) s.worker.postMessage(m);
   });
   ws.on('close', () => {
     s.closed = true;

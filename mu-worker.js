@@ -14,10 +14,10 @@
 // then a third to a half of the work, the text the same (lab: stream.py, osim.py).
 //
 // in:  load {variant, ep, threads, stream, shared: {ring, meta, time}} · rate {rate} · warm · start · audio {samples} · flush
-//      · score {id, from, to, texts}
+//      · score {id, from, to, texts} · gains {id, from, to, words}
 // out: progress {loaded, total} · ready {loadMs, ep, threads} · warmed {done, total} · text {final, tent, conf, alts (per character), ms, lag}
 //      · scored {id, scores} · flushed · error {message}
-import { tokens, score, path } from './ctc.js';
+import { tokens, score, path, gains } from './ctc.js';
 import { features, Mel } from './fbank.js';
 
 const ORT = 'https://mahmoodana1.github.io/quran-models/lib/onnxruntime-web@1.31.1/'; // (a copy of the npm package's dist, not jsDelivr)
@@ -367,12 +367,20 @@ async function glance() {
 }
 // scores asked for (score), each given once its frames are all final (or the reading is over)
 let asked = [];
+// (each word with one haraka or one letter another: ctc.js gains(), the sounds as the app writes them)
+function gainsOf(L, from, to, words, ids) {
+  const of = s => [...s].map(c => ids.get(c)).filter(v => v != null);
+  const r = gains(L, from, to, words, ids, of('\u064E\u064F\u0650'), of('ءبتثجحخدذرزسشصضطظعغفقكلمنهوي'), of('ا\u06E6\u06E5'));
+  for (const w of r.words) for (const k of ['h', 'l']) if (w[k]) w[k][2] = vocab[w[k][2]];
+  return r;
+}
 function scoreAsked() {
   if (!asked.length) return;
   const ids = new Map(vocab.map((c, i) => [c, i]).filter(([, i]) => i > 0)), L = t => keptL[t] || BLANK;
   asked = asked.filter(d => {
     if (live && d.to > kept.length) return true;
     const from = Math.max(0, d.from), to = Math.min(d.to, kept.length);
+    if (d.type === 'gains') { postMessage({ type: 'scored', id: d.id, scores: keptL[from] && to > from ? gainsOf(L, from, to, d.words, ids) : null }); return false; }
     postMessage({ type: 'scored', id: d.id, scores: d.texts.map(x => keptL[from] ? score(L, from, to, tokens(x, ids)) : null) });
     return false;
   });
@@ -527,7 +535,7 @@ onmessage = async ({ data }) => {
       live = true; looping = loop();
     }
     // how well each of the texts fits the recitation's frames [from, to) (ctc.js), once they are final
-    if (data.type === 'score') { asked.push(data); scoreAsked(); }
+    if (data.type === 'score' || data.type === 'gains') { asked.push(data); scoreAsked(); }
     if (data.type === 'path') { // the reading's path through these words, on the frames settled so far (ctc.js)
       const ids = new Map(vocab.map((c, i) => [c, i]).filter(([, i]) => i > 0)), from = Math.max(0, data.from), to = Math.min(data.to, kept.length);
       postMessage({ type: 'pathed', id: data.id, segs: keptL[from] && to > from ? path(t => keptL[t] || BLANK, from, to, data.words.map(w => Array.from(tokens([w], ids))), data.start) : null });

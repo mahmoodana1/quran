@@ -652,6 +652,13 @@ const Mu = (() => {
     const id = ++scoreId;
     return new Promise(r => { scores.set(id, r); worker.postMessage({ type: 'score', id, from, to, texts }); });
   }
+  // each of these words as written against it with one haraka or one letter another, on the frames
+  // [from, to): { fit, words: [{ h, l }] }, each [how much better, where in the word, the sound] (ctc.js: gains)
+  function gains(from, to, words) {
+    if (!worker || !ready) return Promise.resolve(null);
+    const id = ++scoreId;
+    return new Promise(r => { scores.set(id, r); worker.postMessage({ type: 'gains', id, from, to, words }); });
+  }
   // the reading's path through these words (each its sounds; start: begins an aya) on the model's frames
   // [from, to) settled so far: which words were said, in what order, and where each began (ctc.js: path)
   function path(from, to, words, start) {
@@ -921,7 +928,7 @@ const Mu = (() => {
     CANDS, BASE_IDS, choice, mb, probe, upgrade, saved, savedVariants, use, bench: () => store.get('mu.bench', null), remove, load, prime, start, listen, stop, sounds, expect, expect2, locate, opening, path,
     ready: () => ready, listening: () => !!mic, quiet, hush, pace: () => ({ pace, near: refs ? refs.r.filter((_, i) => paceMask & 1 << i).map(([r]) => r) : [] }), lost: f => { onLost = f; }, sound: () => actx, info: () => info, recording,
     reprobe: () => { store.set('mu.choice', null); reset(); },
-    rate, setRate, boost, score, warm, warmed: () => warmed, micCheck, micWhy: () => micErr, toCpu, lighter, room, keepFiles, dead: f => { onDead = f; },
+    rate, setRate, boost, score, gains, warm, warmed: () => warmed, micCheck, micWhy: () => micErr, toCpu, lighter, room, keepFiles, dead: f => { onDead = f; },
     // the server: where it reads ('server' | 'device'), this opening's way round it, the time left today
     where, onServer: () => onServer && ready, via: w => { if (via !== w) { via = w; reset(); } },
     setWhere: w => { store.set('mu.where', w); via = null; reset(); },

@@ -603,7 +603,7 @@ const Recite = (() => {
       $('#rtrBody').innerHTML = x.mic
         ? [[false, 'بالميكروفون', 'تقرأ ويتابعك كلمةً كلمة، وينبّهك إلى أخطائك'], [true, 'بلا ميكروفون', 'تقرأ من حفظك، ثم تُظهر الآية وتعلّم أخطاءك بنفسك']]
           .map(([v, t, s]) => `<button class="row rc-pickm${setting('manual') === v ? ' on' : ''}" data-rtr-manual="${v}" aria-pressed="${setting('manual') === v}"><span class="main"><span class="t">${t}</span><span class="s">${s}</span></span></button>`).join('')
-        : x.sets.filter(id => !(setting('manual') && !find && id !== 'blind')).map(id => toggle(id, ...SET_TEXT[id])).join('');
+        : x.sets.filter(id => !(setting('manual') && !find && id !== 'blind')).map(id => toggle(id, ...SET_TEXT[id]) + (id === 'sound' ? volumeRow() : '')).join('');
       $('#rtrNote').hidden = !last;
       $('#rtrNext').textContent = last ? (then ? 'ابدأ' : 'تم') : 'التالي';
       $('#rtrBack').textContent = i ? 'السابق' : 'تخطَّ';
@@ -944,7 +944,7 @@ const Recite = (() => {
           // (to the end of its last word heard)
           const ce = m.endAt > m.cut ? Math.min(m.at.length - 1, Match.charAt(all, m.endAt)) : m.at.length - 1;
           (m.c < g.ayas.length && m.at?.length ? recheck(g, g.ayas[m.c], m.starts[m.c] + m.w0, m.at[c0], m.at[ce] + 10) : Promise.resolve())
-            .finally(() => g.checked?.());
+            .then(() => Promise.race([g.closing, new Promise(r => setTimeout(r, 3000))])).finally(() => g.checked?.()); // (at most 3 s)
           return;
         }
         const m = g.mu;
@@ -1211,8 +1211,12 @@ const Recite = (() => {
         // (a word or two before it said again, right this time, on the way here)
         if (x === st[i]) for (let j = 0; j < i; j++) if (G.errs[base + j] && st[j].state === 'ok' && saidAgain(base + j, st[j])) putRight(base + j);
         G.stuck = null;
-        G.pos = G.tent = k + 1; G.peek = false; m.saidU = m.cut + x.at[1];
         const wk = k - m.starts[m.c];
+        // (the word GAIN_CTX before, its neighbours either side now heard, asked of the sound: marked if it
+        // was said otherwise, the reading going on; at the aya's end, the last ones too)
+        { const now = st.slice(0, i).concat([x]), ask = wk + 1 >= of || settle ? [i - 2, i - 1, i] : [i - GAIN_CTX];
+          const p = closer(G, now, base, ex, frame, ask.filter(q => q >= 0)); if (settle) G.closing = p; }
+        G.pos = G.tent = k + 1; G.peek = false; m.saidU = m.cut + x.at[1];
         if (wk + 1 >= of) { m.cut += x.at[1]; m.c++; m.w0 = 0; m.lead = false; m.rec = false; } // (the aya done: the next from where it ended)
         // (the word stopped at found again: the reading goes on from it, what came before it free)
         else if (m.rec) { m.w0 = wk; m.rec = false; m.lead = true; }
@@ -1338,6 +1342,13 @@ const Recite = (() => {
     el.classList.remove('rc-nope'); void el.offsetWidth; el.classList.add('rc-nope');
     clearTimeout(el._nope); el._nope = setTimeout(() => el.classList.remove('rc-nope'), 700);
   }
+  // how loud the sounds of a mistake are (the chime of a mark, the tone of a word not taken): the reader's
+  // slider, 0 to 100, for this device alone (each phone's speaker is its own). VOL_USUAL: as they always were;
+  // the ear hears by ratios, so the gain grows by a power (100: five times the usual); TOP: the loudest that
+  // the notes sounding together don't break up at
+  const VOL_USUAL = 40, VOL_TOP = 0.8;
+  const volume = () => { const v = +store.get('recite.vol', VOL_USUAL); return v >= 0 && v <= 100 ? v : VOL_USUAL; };
+  const loud = usual => Math.min(VOL_TOP, usual * (volume() / VOL_USUAL) ** 1.75);
   // the sound of a word not taken (strict): at once, low and short, not the chime of a mark; always,
   // the setting «صوت» or not (it is what tells the reader to say the word again)
   let buzzAt = 0, buzzCtx = null;
@@ -1350,7 +1361,7 @@ const Recite = (() => {
     if (!ctx || ctx.state === 'closed') { try { ctx = buzzCtx ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return; } }
     const go = () => {
       const t = ctx.currentTime + 0.01, out = ctx.createGain();
-      out.gain.value = 0.22;
+      out.gain.value = loud(0.22);
       out.connect(ctx.destination);
       [[392, 0], [262, 0.14]].forEach(([f, at]) => {
         const o = ctx.createOscillator(), g = ctx.createGain();
@@ -1462,6 +1473,7 @@ const Recite = (() => {
         break;
       }
       m.letAt = null;
+      if (!cur.spans.some((_, i) => m.passed?.[m.starts[m.c] + m.w0 + i])) closer(G, st.slice(0, n0), m.starts[m.c] + m.w0, cur, u => m.at?.[Math.min(m.at.length - 1, c0 + Match.charAt(sub, Math.max(0, u)))], st.slice(0, n0).keys());
       // (not an aya passed over this time, its words said right before: these frames are not its own)
       if (m.at && !cur.spans.some((_, i) => m.passed?.[m.starts[m.c] + m.w0 + i])) recheck(G, G.ayas[m.c], m.starts[m.c] + m.w0, m.at[c0], m.at[c0 + Match.charAt(sub, st[n0].at[0])]);
       // (each one, at its word in the session)
@@ -1689,6 +1701,7 @@ const Recite = (() => {
     if (cur.tj) part.tj = cur.tj.filter(c => c < part.ph.length);
     const fin = Match.words(part, sub, sub.length, true, { fast: fast(), tight: tuned(), freeLead: m.lead, conf, alts, at, letters });
     muApply(fin.concat(st.slice(t + 1)), false, cur);
+    G.closing = closer(G, fin, m.starts[m.c] + m.w0, part, u => m.at?.[Math.min(m.at.length - 1, c0 + Match.charAt(sub, Math.max(0, u)))], fin.keys());
   }
 
   // the words of the aya being said, from w0 (cur: how they should sound):
@@ -1724,6 +1737,53 @@ const Recite = (() => {
     G.pos = pos; G.tent = tent;
     if (fresh) chime();
     warnSkipped(skips);
+  }
+  // The words the matcher let pass, asked of the sound itself: each word with its neighbours (GAIN_CTX either
+  // side) as written, against it with one haraka another, or one letter another (ctc.js: gains). The letters
+  // the model writes out are its first choice at each moment, and it leans to the text it knows; what it
+  // heard besides says more. Where another haraka, or another letter, fits better by GAIN (by how
+  // clear the reader's sound is, the tuning's level), the word is marked. Not letters the model hears as each other (the settings of the letters are for those), nor a
+  // reading too fast for it (PACE_FAST), nor the reading's first sounds, cut by the microphone opening.
+  // st: the matcher's states, of the words from `base` on (spans in ph); fr: the frame a unit was heard at;
+  // which: the words to ask (indexes in st)
+  // (on 544 clips played live, 214 of them with one haraka or letter changed: harakat caught 118 → 130 of 134,
+  // letters 65 → 70 of 82, right words marked as before; with noise added 2 more of 767)
+  const GAIN = { clear: [3, 5], mid: [4, 6], noisy: [6, 9] }, GAIN_CTX = 2, GAIN_PAD = 12, GAIN_OVER = 4;
+  function closer(g, st, base, e, fr, which) {
+    const m = g.mu;
+    if (!m?.at?.length || (g.speed || 0) > PACE_FAST) return Promise.resolve();
+    const said = z => (z?.state === 'ok' || z?.state === 'err') && z.at && z.at[1] > z.at[0], cut = m.cut, all = [];
+    for (const i of which) {
+      const k = base + i;
+      if (!said(st[i]) || !g.words[k]) continue;
+      let L = i, R = i;
+      while (L > 0 && i - L < GAIN_CTX && said(st[L - 1])) L--;
+      while (R + 1 < st.length && R - i < GAIN_CTX && said(st[R + 1]) && e.spans[R + 1]) R++;
+      const f0 = Math.max(0, fr(st[L].at[0]) - GAIN_PAD), f1 = fr(st[R].at[1] - 1) + 8 + GAIN_PAD, sig = f0 + ':' + f1;
+      if (!(f1 > f0) || g.asked?.[k] === sig) continue;
+      (g.asked ||= {})[k] = sig;
+      const w = [], want = e.ph.slice(...e.spans[i]), endU = cut + st[i].at[1];
+      for (let j = L; j <= R; j++) w.push(e.ph.slice(...e.spans[j]));
+      // (more heard there than the words hold: something said twice, and the frames say nothing sure)
+      if (st[R].at[1] - st[L].at[0] > Match.units(w.join('')).length + GAIN_OVER) continue;
+      all.push(Mu.gains(f0, f1, w).then(r => {
+        // (marked since, or said again since)
+        if (G !== g || g.asked[k] !== sig || g.errs[k] || g.gone.has(k)) return;
+        const x = r?.words?.[i - L], first = k === m.firstK;
+        if (!x) return;
+        const over = (z, by) => z && z[0] > by && !(first && z[1] < 2) ? z : null;
+        const h = over(x.h, GAIN[tuned()][0]), l = x.l && !Match.alike(want[x.l[1]], x.l[2]) ? over(x.l, GAIN[tuned()][1]) : null;
+        const z = l && (!h || l[0] > h[0]) ? l : h;
+        if (!z) return;
+        g.errs[k] = z === l ? 'wrong' : 'haraka';
+        g.heard[k] = { got: want.slice(0, z[1]) + z[2] + want.slice(z[1] + 1), want };
+        g.errU[k] = endU; (g.slip ||= {})[k] = true; delete g.fixed[k];
+        if (!g.done) chime();
+        paint(); paintBar();
+        if (g.done && !$('#recDone').hidden) paintDone();
+      }));
+    }
+    return Promise.all(all);
   }
   // A word the matcher marks left out or another, from the letters the model wrote out, is asked of
   // what the model heard there before it is marked: the word with its neighbours as written, against
@@ -2781,7 +2841,7 @@ const Recite = (() => {
   }
   function play(ctx) {
     const t = ctx.currentTime + 0.01, out = ctx.createGain();
-    out.gain.value = 0.16;
+    out.gain.value = loud(0.16);
     out.connect(ctx.destination);
     [[1046.5, 0], [784, 0.085]].forEach(([f, at]) => {
       // a marimba-ish bar: the note and its fourth partial, which dies first
@@ -2931,7 +2991,7 @@ const Recite = (() => {
     manual: ['بلا ميكروفون', 'تختبر نفسك بنفسك: الآيات مخفية، تقرأ الآية من حفظك ثم تُظهرها وتلمس ما أخطأت فيه. بلا نموذج ولا ميكروفون'],
     strict: ['كلمة بكلمة', 'إن تجاوزت كلمة أو أخطأت فيها توقّف عندها حتى تقرأها صحيحة (فتُعدّ مصحّحة ولا تُحفظ) أو تلمس «تجاوزها». ولك أن ترجع كلمات أو آيات فتعيدها'],
     say: ['أسمعني الكلمة الصحيحة', 'عند الخطأ تُنطَق لك الكلمة صحيحةً، ثم ينتظر أن تعيدها. ويشمل خطأ الحركة · يعمل مع «كلمة بكلمة» ويحتاج إلى الإنترنت'],
-    sound: ['صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة'],
+    sound: ['صوت واهتزاز عند الخطأ', 'نغمة واهتزاز حين تُعلَّم كلمة'],
     heard: ['اكتب ما يسمعه التطبيق', 'بخط كبير في شريط التسميع، والخطأ ملوّنًا كما سُمِع'],
     hide: ['ابدأ والكلمات مخفية', 'تظهر كل كلمة حين تقرؤها'],
     blind: ['تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات'],
@@ -2978,6 +3038,21 @@ const Recite = (() => {
     return `<button class="row rc-set" data-rc-set="${id}" role="switch" aria-checked="${on}">
       <span class="main"><span class="t">${label}</span><span class="s">${sub}</span></span><span class="tog${on ? ' on' : ''}"><i></i></span></button>`;
   };
+
+  // (shown with the setting «صوت», and with «كلمة بكلمة», which sounds either way)
+  const volumeRow = () => !setting('sound') && (setting('manual') || !setting('strict')) ? '' : `<div class="row rc-vol"><span class="main"><span class="t">علوّ صوت الخطأ</span>
+      <span class="s" data-rc-vol-s>${volSays()}</span></span>
+      <input type="range" min="0" max="100" step="5" value="${volume()}" data-rc-vol aria-label="علوّ صوت الخطأ" aria-valuetext="${volSays()}" style="--v:${volume()}%"></div>`;
+  const volSays = () => { const v = volume(); return !v ? 'صامت، اهتزاز فقط' : ar(v) + '٪'; };
+  // moved: kept as it goes; let go: heard as it now is
+  document.addEventListener('input', e => {
+    const r = e.target.closest?.('[data-rc-vol]');
+    if (!r) return;
+    store.set('recite.vol', +r.value);
+    r.style.setProperty('--v', r.value + '%'); r.setAttribute('aria-valuetext', volSays());
+    r.closest('.rc-vol').querySelector('[data-rc-vol-s]').textContent = volSays();
+  });
+  document.addEventListener('change', e => { if (e.target.closest?.('[data-rc-vol]')) { if (MU()) Mu.prime(); chime(true); } });
 
   function sessionLabel(s) {
     if (s.review) return 'مراجعة مواضع الضعف';
@@ -3688,7 +3763,7 @@ const Recite = (() => {
         <div class="group-label">الميكروفون</div>
         ${toggle('manual', ...SET_TEXT.manual)}
         ${byMic() ? `<div class="group-label">عند الخطأ</div>${['strict', 'say'].map(id => toggle(id, ...SET_TEXT[id])).join('')}` : ''}
-        ${toggle('sound', ...SET_TEXT.sound)}
+        ${toggle('sound', ...SET_TEXT.sound)}${volumeRow()}
         <div class="group-label">ما تراه</div>
         ${setting('manual') ? '' : ['heard', 'hide'].map(id => toggle(id, ...SET_TEXT[id])).join('')}
         ${toggle('blind', ...SET_TEXT.blind)}
