@@ -2156,9 +2156,27 @@ const Recite = (() => {
   }
 
   // the band follows the aya being recited; turn the page when the next word is on another one
+  // where the reading is on the page: { el, line, next, rest } (the line of the word being read, the line
+  // after it and what is left of its aya: { top, bottom } on the screen, or null)
+  function spot() {
+    if (!G || G.done || G.walk) return null;
+    const k = Math.min(Math.max(G.pos, G.tent), G.words.length - 1), w = G.words[k];
+    if (w.p !== S.page) return null;
+    const el = wordEl(k)?.closest('.ln');
+    const pos = l => { const r = l?.getBoundingClientRect(); return r?.height ? { top: r.top, bottom: r.bottom } : null; };
+    const line = pos(el);
+    if (!line) return null;
+    let last = k;
+    while (G.words[last + 1]?.ai === w.ai && G.words[last + 1].p === w.p) last++;
+    const next = pos([...el.parentNode.children].slice([...el.parentNode.children].indexOf(el) + 1).find(l => l.querySelector?.('.w'))), end = pos(wordEl(last)?.closest('.ln'));
+    return { el, line, next, rest: end && end.bottom > line.bottom ? { top: line.bottom, bottom: end.bottom } : null };
+  }
   function follow() {
     const w = G.words[Math.min(Math.max(G.pos, G.tent), G.words.length - 1)];
     if (S.focus !== w.ai) { S.focus = w.ai; drawBands(document); keepClear(); }
+    // (each line of it: the bar out of its way)
+    const ln = w.p === S.page ? wordEl(Math.min(Math.max(G.pos, G.tent), G.words.length - 1))?.closest('.ln') : null;
+    if (ln && ln !== G.lineAt) { G.lineAt = ln; keepClear(); }
     if (w.p === G.lastP) return;
     G.lastP = w.p;
     if (w.p !== S.page) goTo(w.p, { animate: Math.abs(w.p - S.page) === 1 });
@@ -4275,5 +4293,5 @@ const Recite = (() => {
 
   syncBubble();
 
-  return { slow: () => !!slow(), onChange, holdStart, holdEnd, manual: () => !!G?.manual && !G.done, start, cancel, paint, onTap, card, suraCard, showWord, prepResume, wordStats, resetWord, ago, restore, syncBubble, mic, panelHTML, mounted, onSheetClick, active: () => !!G, _g: () => G };
+  return { spot, slow: () => !!slow(), onChange, holdStart, holdEnd, manual: () => !!G?.manual && !G.done, start, cancel, paint, onTap, card, suraCard, showWord, prepResume, wordStats, resetWord, ago, restore, syncBubble, mic, panelHTML, mounted, onSheetClick, active: () => !!G, _g: () => G };
 })();

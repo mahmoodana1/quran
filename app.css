@@ -372,6 +372,8 @@ svg { fill: currentColor; }
 .landscape .page { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .landscape .lines { flex: none; padding: 6px 0 14px; }
 .landscape .page-orn { display: none; }
+/* (reciting: the page's last lines can be brought above the bar too) */
+.landscape.rc-on .lines { padding-bottom: 260px; }
 .landscape .phead { height: calc(44px + env(safe-area-inset-top)); }
 
 /* ---------- floating bars ---------- */
@@ -1507,6 +1509,8 @@ body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it
   display: flex; align-items: center; gap: 2px; padding: 3px 11px 3px 9px; border-radius: 999px; font-size: 12.5px; line-height: 1.5;
   background: var(--surface); color: var(--muted); border: .5px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .rec-srv[hidden], .rec-pass[hidden] { display: none; }
+/* (the bar at the top of the page: under it, not over the page's head) */
+#recBar.at-top .rec-srv, #recBar.at-top .rec-pass { bottom: auto; top: calc(100% + 6px); }
 /* «كلمة بكلمة», stopped at a word: say it again, or a tap passes it over */
 .rec-pass { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap;
   display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 6px; padding-inline-start: 16px; border-radius: 999px; font-size: 14px;

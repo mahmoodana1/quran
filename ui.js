@@ -46,25 +46,10 @@
   const micL = document.createElement('span');
   micL.className = 'dv-micl'; micL.textContent = 'بحث بالصوت';
   mid.append(micL);
-  // the bar's tab: puts the bar away (the page alone) and brings it back; remembered
-  // (a chevron in the bar itself, at its end; the bar away, a small handle brings it back, in the
-  // strip at the foot that is kept for the bar, so it never lies over the text)
-  const hideB = document.createElement('button');
-  hideB.className = 'dv-hide'; hideB.setAttribute('aria-label', 'أخفِ الشريط');
-  hideB.innerHTML = svg('<path d="M7 10l5 5 5-5"/>');
-  const showB = document.createElement('button');
-  showB.className = 'dv-show'; showB.setAttribute('aria-label', 'أظهر الشريط');
-  showB.innerHTML = svg('<path d="M7 14l5-5 5 5"/>');
-  document.body.append(showB);
-  const barless = on => {
-    document.body.classList.toggle('dv-barless', on);
-    store.set('dv.barless', on);
-  };
-  hideB.onclick = () => { haptic(8); barless(true); };
-  showB.onclick = () => { haptic(8); barless(false); };
-  barless(!!store.get('dv.barless', false));
+  // (the bar is always there: the setting that put it away is no more)
+  if (store.get('dv.barless', null) !== null) localStorage.removeItem('q.dv.barless');
   // (in the bar's order, right to left)
-  dock.replaceChildren(tQuran, tIndex, mid, tHifz, tMore, hideB);
+  dock.replaceChildren(tQuran, tIndex, mid, tHifz, tMore);
 
   // a tab: the panel it names, from wherever the reader is (the adhkar's reader and the
   // khatmas over the panels: put away first); tapped again, its page back to the top

@@ -148,6 +148,7 @@ const isEnd = t => /^[٠-٩]+$/.test(t) || t.endsWith('*');
 const QCF_BASE = new URL('fonts/qcf/', location.href).href;
 const LINE_RATIO = 1.8;
 // thin rules fading out to either side of a small rub' el-hizb star
+const GEAR = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3.2l1.6 1.9 2.4-.6.8 2.3 2.3.8-.6 2.4 1.9 1.6-1.9 1.6.6 2.4-2.3.8-.8 2.3-2.4-.6L12 20.8l-1.6-1.9-2.4.6-.8-2.3-2.3-.8.6-2.4L3.2 12l1.9-1.6-.6-2.4 2.3-.8.8-2.3 2.4.6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>'; // the page's head: the settings
 const ORNAMENT = (() => {
   let star = '';
   for (let i = 0; i < 16; i++) {
@@ -679,7 +680,7 @@ function renderPage(p) {
   let html = `<header class="phead">
     <button class="sura-btn" data-act="suras"><span>${suraName(fa[0])}</span><i class="chev">${icon('chev')}</i></button>
     <span class="pnum">${ar(p)}</span>
-    <div class="side"><span class="rb-tags" data-act="marks" role="button" aria-label="الأشرطة الملوّنة" hidden></span><span class="juz">الجزء ${ar(fa[3])}</span><button class="bm-btn${marked ? ' on' : ''}" data-act="bm" aria-label="علامة">${icon(marked ? 'bmOn' : 'bm')}</button></div>
+    <div class="side"><span class="rb-tags" data-act="marks" role="button" aria-label="الأشرطة الملوّنة" hidden></span><span class="juz">الجزء ${ar(fa[3])}</span><button class="bm-btn${marked ? ' on' : ''}" data-act="bm" aria-label="علامة">${icon(marked ? 'bmOn' : 'bm')}</button><button class="set-btn" data-act="gear" aria-label="الإعدادات">${GEAR}</button></div>
   </header>${ORNAMENT}<div class="lines" style="font-family:${R.glyph ? `qcf-p${p}` : R.font}">`;
 
   const n = opening ? lines.reduce((m, l, i) => (l ? i + 1 : m), 0) : 15;
@@ -739,6 +740,7 @@ function paintMarks(root = document) {
 // wherever it covers less), so the aya is always in full view; in landscape,
 // where the page scrolls, the aya is scrolled into view as well.
 const BARS = ['#ayaBar', '#wordBar', '#suraBar', '#player', '#recBar', '#recWord'];
+const SPOT_TAG = 52;
 let clearRaf = 0, clearTarget = null; // (clearTarget: the aya or word last brought into view in landscape)
 function keepClear() {
   cancelAnimationFrame(clearRaf);
@@ -760,6 +762,10 @@ function clearNow() {
     if (!r.height) continue;
     box = box ? { top: Math.min(box.top, r.top), bottom: Math.max(box.bottom, r.bottom) } : { top: r.top, bottom: r.bottom };
   }
+  // (being recited: not the whole aya, which may be longer than the room there is, but where in it the
+  // reader is: the line being read, the next, and what is left of the aya)
+  const spot = typeof Recite !== 'undefined' && !$('#recBar').hidden ? Recite.spot() : null;
+  if (spot && S.act == null && !wel?.isConnected) box = { top: spot.line.top, bottom: (spot.next || spot.line).bottom };
   // the page header's lowest part (its box can be shorter than its buttons)
   const ph = pg?.querySelector('.phead');
   const head = ph ? Math.max(ph.getBoundingClientRect().bottom, ...[...ph.querySelectorAll('*')].map(e => e.getBoundingClientRect().bottom)) : 0;
@@ -767,8 +773,19 @@ function clearNow() {
   // page is the reader's — an aya taller than the room between the header and the bars can never be
   // all in it, and was scrolled back to again and again (every 450 ms, and the reader's own scrolling
   // undone). A short one is moved just clear of the bars; a tall one, its first line under the header
-  const target = wel?.isConnected ? wel : ai;
+  const target = wel?.isConnected ? wel : spot && S.act == null ? spot.el : ai;
   if (!box) clearTarget = null;
+  // (being recited: the line being read brought to the top, once, when it or the next would be under the bar,
+  // so that the lines after it have the room)
+  if (S.landscape && spot && S.act == null && target !== clearTarget) {
+    clearTarget = target;
+    const low = $('#recBar').offsetTop - SPOT_TAG - 4;
+    if (spot.line.top < 4 || box.bottom > low) {
+      pg.scrollBy({ top: spot.line.top - 10, behavior: 'smooth' });
+      setTimeout(keepClear, 450);
+      return;
+    }
+  }
   if (box && S.landscape && target !== clearTarget) {
     clearTarget = target;
     const lowest = Math.min(window.innerHeight, ...bars.map(b => b.getBoundingClientRect().top));
@@ -789,6 +806,18 @@ function clearNow() {
     // where it rests (not mid-slide); sent up, under the page header — or the top of the screen, the header
     // scrolled away in landscape (it was sent above the screen's top, over the aya)
     const top = b.offsetTop, h = b.offsetHeight, up = Math.max(head, 0) + 8;
+    // the reciting bar never lies over the line being read: at the end of the screen the reader likes it at
+    // (flipBar), and at the other as soon as that line, or the next, or the aya's rest, would be under it
+    // there. SPOT_TAG: the labels on its inner edge (the server's, «تجاوزها»)
+    if (b === rb && spot) {
+      const cover = (y0, y1) => [[spot.line, 100], [spot.next, 20], [spot.rest, 1]].reduce((n, [r, by]) => n + (r ? by * Math.max(0, Math.min(y1, r.bottom + 4) - Math.max(y0, r.top - 4)) : 0), 0);
+      const atUp = cover(up, up + h + SPOT_TAG), atDown = cover(top - SPOT_TAG, top + h);
+      const go = atUp === atDown ? b.dataset.pin === 'up' : atUp < atDown;
+      b.classList.toggle('at-top', go);
+      b.style.setProperty('--lift', (go ? up - top : 0) + 'px');
+      continue;
+    }
+    if (b === rb) b.classList.toggle('at-top', b.dataset.pin === 'up');
     // put where the reader tapped it to (flipBar), while it stays open
     if (b.dataset.pin) { b.style.setProperty('--lift', (b.dataset.pin === 'up' ? up - top : 0) + 'px'); continue; }
     if (!box) { if (lifted) b.style.setProperty('--lift', '0px'); continue; }
@@ -805,7 +834,7 @@ function flipBar(e) {
   const b = e.currentTarget;
   if (S.desk) return;
   if (e.target.closest('button, a, input, select, label, summary, [data-act], [data-wb], [data-rc-word], [role=button]')) return;
-  b.dataset.pin = (parseFloat(b.style.getPropertyValue('--lift')) || 0) < 0 ? 'down' : 'up';
+  b.dataset.pin = (parseFloat(b.style.getPropertyValue('--lift')) || 0) < 0 ? 'down' : 'up'; // (the reciting bar: unless it covers the line being read there)
   if (b.id === 'recBar') store.set('recite.barUp', b.dataset.pin === 'up');
   keepClear();
 }
@@ -1114,6 +1143,7 @@ wordAudio.addEventListener('error', () => { sayEl?.classList.remove('say'); if (
       if (a === 'index' || a === 'suras') openSheet(); // (the panel last open, as it was left)
       else if (a === 'marks') openSheet('marks');
       else if (a === 'bm') openSheet('marks'); // (the ribbons and the saved ayas; an aya is marked from its card)
+      else if (a === 'gear') openSheet('settings');
       else if (a === 'mic') Recite.mic();
       return;
     }
@@ -1161,6 +1191,8 @@ function onResize() {
 if ('ResizeObserver' in window) new ResizeObserver(onResize).observe($('#probe'));
 window.addEventListener('resize', onResize);
 window.addEventListener('resize', keepClear);
+// (the reciting bar taller, with what is heard written in it: placed again)
+if (window.ResizeObserver) new ResizeObserver(() => { if (!$('#recBar').hidden) keepClear(); }).observe($('#recBar'));
 window.addEventListener('orientationchange', () => { onResize(); setTimeout(onResize, 400); });
 window.visualViewport?.addEventListener('resize', onResize);
 
