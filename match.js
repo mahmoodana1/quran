@@ -123,6 +123,21 @@ const Match = (() => {
   const WSKIP = 1.8; // a whole word left out costs at most this, however long (a long word skipped
   // otherwise costs so much that any fuzzy reading of what was heard explains it better; the
   // study: 96% of skipped words caught, from 92.5, for one more word wrongly marked in 5532)
+  // opt.tight: how closely a word is checked past the rules above, which forgive one wrong letter anywhere
+  // and a word cut short. A letter heard surely as another (sure; edge: where a reading begins, an aya or
+  // a stop ends, and after them), its neighbours heard right (by), marks the word; so do sounds left out one after
+  // another: at the word's end (run; tail at those same places) or inside it (inner). har: how surely a
+  // short word's haraka is heard, there. Not the pairs the model itself hears as each other in right
+  // readings (MISHEARD: from 6 reciters' whole readings). By how clearly the model hears this reader
+  // (recite.js: the tuning reading). Measured on 5532 words of 12 reciters read right and mistakes
+  // planted in them: 'mid' marks 47 of the right ones (39 without it), 'clear' 58; a wrong letter in the first
+  // word caught 86-91% (under 1% without), in an aya's last 47-70% (5%), its last cut short 82% (31%)
+  const TIGHT = {
+    clear: { sure: 0.9, edge: 0.8, by: 0.8, run: 2, tail: 2, inner: 5, har: 0.8 },
+    mid: { sure: 0.97, edge: 0.9, by: 0.9, run: 3, tail: 2, inner: 5, har: 0.8 },
+    noisy: { sure: 0.99, edge: 0.97, by: 0.9, run: 3, tail: 2, inner: 5, har: 0.9 },
+  };
+  const MISHEARD = new Set('لن نل دج كت طق سش هء ذل رو شس تك فت عح لر خح ءه فء ذد غو ظض ثف رض غع سز فث'.split(' '));
   const REPEAT = 1.2, REPEAT_WORDS = 12; // going back to say words again: its cost (no mistake), and how far back
 
   // expected: { ph, spans: [[start, end) per word] } in script characters,
@@ -131,6 +146,7 @@ const Match = (() => {
   // done: the reciter stopped, so the whole aya must be accounted for
   // expected.ends (optional): the words that end an aya (where ayas are read one after another; else the last)
   // opt.tajweed: true, or { madd, ghunna, munfasil }: those tajweed rules checked (see tajweed())
+  // opt.tight: 'clear' | 'mid' | 'noisy': one wrong letter, or a word cut short, marked too (see TIGHT)
   // opt.freeLead: what was heard before the aya (a basmala, an isti'adha) costs nothing
   // opt.fast: a fast reading (hadr), which the model hears far less well (sounds swallowed, others
   // heard in their place): only what shows through that is marked: a word left out with nothing heard
@@ -374,6 +390,30 @@ const Match = (() => {
       }
       return extra >= Math.max(FOREIGN + 1, n) || (extra >= FOREIGN && own.length >= 1) || (extra >= 2 && own.length >= Math.max(1, n * FOREIGN_MISS));
     };
+    // (opt.tight: one letter surely another, or sounds of it left out in a row: see TIGHT)
+    const tight = !opt.fast && opt.tight ? TIGHT[opt.tight] || TIGHT.mid : null;
+    const stops = tight && new Set(expected.ends || [expected._w.length - 1]);
+    const atEdge = wi => wi === 0 || stops.has(wi) || stops.has(wi - 1);
+    const slipped = (a, b, wi) => {
+      const sure = k => Hc ? Hc[pos[k]] : 1, good = k => k < 0 || k >= m || (hit[k] && sure(k) >= tight.by);
+      const spot = atEdge(wi), lim = spot ? tight.edge : tight.sure;
+      let last = b - 1, run = 0, lets = 0;
+      while (last >= a && !al[last]) last--; // the word's last sound heard
+      for (let k = a; k < b; k++) {
+        if (al[k]) {
+          run = lets = 0;
+          const h = H[pos[k]];
+          if (!hit[k] && type[k] === 2 && LET[E[k]] && LET[h] && sure(k) >= lim && !MISHEARD.has(CH[E[k]] + CH[h]) && (k === a || good(k - 1)) && (k + 1 >= b || good(k + 1))) return true;
+          continue;
+        }
+        // (what a pause drops, a shadda's second letter and the small marks don't count)
+        if ((k > a && E[k] === E[k - 1]) || (edge[k] === 1 && (ISHAR[E[k]] || E[k] === NUN)) || MARK.has(CH[E[k]])) continue;
+        run++;
+        if (LET[E[k]] && CH[E[k]] !== 'ه') lets++;
+        if (lets && run >= (k > last && k >= b - 3 ? (spot ? tight.tail : tight.run) : tight.inner)) return true;
+      }
+      return false;
+    };
     const out = expected._w.map(([a, b], wi) => {
       if (b <= start) return { state: 'pre' };
       if (a >= end) return { state: 'todo' };
@@ -390,7 +430,7 @@ const Match = (() => {
         else { len++; hits += hit[k]; }
         if (LET[E[k]]) { lets++; lhits += hit[k]; }
       }
-      let sum = 0, t = 0;
+      let sum = 0, t = 0, slip = false;
       // a short word (إِن، لَا، مِن، أَلَا: a few sounds, said quickly, joined into the next by
       // idgham, or first after a pause where its hamza is soft): one of its sounds not heard is
       // the model's, not the reader's, when the rest were; and a haraka in it wrong only if heard surely
@@ -400,11 +440,12 @@ const Match = (() => {
       // haraka all but surely (FAST_HAR_SURE): in hadr the model hears many of them wrongly; a word
       // another only with under a third of its letters heard)
       let harSure = !short;
-      const hsure = opt.fast ? (most ? FAST_HAR_SURE : 2) : SHORT_SURE;
+      const hsure = opt.fast ? (most ? FAST_HAR_SURE : 2) : tight && atEdge(wi) ? tight.har : SHORT_SURE;
       if (short && har >= 1) for (let k = a; k < Math.min(b, end); k++) if (type[k] === 1 && pos[k] >= 0 && (!Hc || Hc[pos[k]] >= hsure)) harSure = true;
       if (b <= end && b > a && hits * 3 < len) { sum = 1; t = 3; } // most of the word not heard at all: left out
       else if (letc >= 1.2 && (opt.fast ? bag(a, b) * 3 < lets : (lhits < lets * 0.5 || letc >= 2.4) && !(short && most))) { sum = letc; t = tl || 2; }
       else if (!opt.fast && b <= end && foreign(a, b)) { sum = 1; t = 2; }
+      else if (tight && b <= end && slipped(a, b, wi)) { sum = 1; t = 2; slip = true; }
       else if (sim >= 1) { sum = sim; t = st; }
       else if (har >= 1 && harSure) { sum = har; t = 1; }
       const at = [pos[a], Math.min(b, end) > a ? pos[Math.min(b, end) - 1] + 1 : pos[a]]; // where in the heard units
@@ -423,7 +464,7 @@ const Match = (() => {
       }
       // tajweed (opt.tajweed): the word said right, but a madd or a ghunna in it not given its length
       if (sum < 1 && opt.tajweed && tj) for (let k = a; k < Math.min(b, end); k++) if (tj[k]) { sum = 1; t = TJ_TYPE[tj[k]]; break; }
-      if (sum >= 1) return { state: decided ? 'err' : 'hear', type: TYPES[t], heard: heardTxt, at, span };
+      if (sum >= 1) return { state: decided ? 'err' : 'hear', type: TYPES[t], heard: heardTxt, at, span, slip };
       return { state: decided ? 'ok' : 'hear', heard: heardTxt, at };
     });
     out.cost = cost[n * W + end];

@@ -321,6 +321,34 @@
   </div>
 </section>
 
+<!-- before the first tasmee: a help, not a teacher (recite.js: teacher) -->
+<section id="recTeacher" class="modal" hidden>
+  <div class="card rc-intro">
+    <div class="rc-badge"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.500 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg></div>
+    <h2>لا يُغني عن المعلّم</h2>
+    <p class="rc-lead">هذا برنامج يعينك على المراجعة فحسب. القرآن يُؤخذ مشافهةً عن معلّم متقن، لا من التطبيقات.</p>
+    <div class="rc-points">
+      <div><svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.500v.1M12 3.500l9 16H3z"/></svg><span>قد يخطئ: يفوته خطأ قرأته، أو يعلّم على صواب</span></div>
+      <div><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h13"/></svg><span>لا يفحص أحكام التجويد ولا مخارج الحروف كما يفعل المعلّم</span></div>
+      <div><svg viewBox="0 0 24 24"><path d="M5 12.5l4.500 4.500L19 7.500"/></svg><span>اعرض حفظك على معلّمك، واجعل هذا عونًا بين الدروس</span></div>
+    </div>
+    <div class="actions"><button id="rtcOk" class="primary">فهمت</button></div>
+  </div>
+</section>
+
+<!-- al-Fatiha read once, to tune how closely the reading is checked (recite.js: tuneCard) -->
+<section id="recTune" class="modal" hidden>
+  <div class="card rc-intro rc-tune">
+    <h2>اضبط التنبيه على صوتك</h2>
+    <p class="rc-lead" id="rtnLead" aria-live="polite"></p>
+    <p class="rc-tune-t" id="rtnText"></p>
+    <div class="actions">
+      <button id="rtnGo" class="primary">ابدأ القراءة</button>
+      <button id="rtnLater">لاحقًا</button>
+    </div>
+  </div>
+</section>
+
 <!-- recitation, first time: the speech model is downloaded on request -->
 <section id="recIntro" class="modal" hidden>
   <div class="card rc-intro">

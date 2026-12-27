@@ -575,6 +575,96 @@ const Recite = (() => {
     prep(then, { mic: true, killed: true, light }, true);
   }
 
+  // ---- before the first tasmee: what it is, and what it is not. True once the reader has said so;
+  // else the card, and then() after it
+  function teacher(then) {
+    if (store.get('recite.teacher', false)) return true;
+    $('#rtcOk').onclick = () => { store.set('recite.teacher', true); hide($('#recTeacher')); then(); };
+    show($('#recTeacher'));
+    return false;
+  }
+
+  // ---- the tuning: al-Fatiha read once, right. How much of it the model hears unsurely tells how far its
+  // letters can be trusted with this voice, in this room, on this microphone (on 28 readers and rooms: 0.92
+  // correlated with how many right words are then marked wrong), and so how closely to check (match.js TIGHT).
+  // Kept for this device alone ('mu.tune': { l: level, u: % unsure, t }), and done again from the settings
+  const TUNE_AYAS = [0, 1, 2, 3, 4, 5, 6], TUNE_SURE = 0.9, TUNE_CLEAR = 0.2, TUNE_NOISY = 0.33, TUNE_HEARD = 0.6, TUNE_QUIET = 1500;
+  const TUNE_SAYS = { clear: 'تنبيه دقيق: صوتك واضح', mid: 'تنبيه متوسط', noisy: 'تنبيه متساهل: الصوت غير واضح' };
+  const tuned = () => store.get('mu.tune', null)?.l || 'mid';
+  let T = null;
+  function tuneCard(then = null) {
+    store.set('mu.tuneAsked', true);
+    const words = TUNE_AYAS.map(ai => `${ayaTokens(ai).map(w => `<i>${w}</i>`).join(' ')} <b>${ar(ai + 1)}</b>`).join(' ');
+    $('#rtnText').innerHTML = words;
+    T = { then, state: 'ask' };
+    $('#rtnGo').onclick = () => { const t = T; if (!t) return; if (t.state === 'read') tuneEnd(t); else if (t.state === 'done') tuneClose(true); else tuneRead(t); };
+    $('#rtnLater').onclick = () => tuneClose(true);
+    tunePaint('اقرأ الفاتحة مرة واحدة قراءة صحيحة، كما تقرأ عادةً، فنعرف مدى وضوح صوتك عبر هذا الميكروفون ونضبط دقة التنبيه عليه.');
+    show($('#recTune'));
+  }
+  function tunePaint(lead) {
+    const s = T?.state;
+    if (lead) $('#rtnLead').textContent = lead;
+    $('#rtnGo').textContent = s === 'read' ? 'انتهيت' : s === 'done' ? 'تم' : s === 'again' ? 'أعد القراءة' : 'ابدأ القراءة';
+    $('#rtnGo').disabled = s === 'wait';
+    $('#rtnLater').textContent = T?.then ? 'لاحقًا' : 'إلغاء';
+    $('#rtnLater').hidden = s === 'done';
+    $('#recTune').classList.toggle('on', s === 'read');
+  }
+  function tuneClose(go) {
+    const t = T;
+    if (!t) return;
+    T = null; clearInterval(t.timer);
+    hide($('#recTune'));
+    const on = () => { if (go && t.then) t.then(); else if (!$('#sheet').hidden) rerender(); };
+    if (t.mic) Mu.stop().then(on, on); else on();
+  }
+  function tuneRead(t) {
+    withModel(() => {
+      if (T !== t || t.mic) return;
+      t.d = null; t.n = 0; t.grew = Date.now(); t.mic = true; t.state = 'read';
+      document.querySelectorAll('#rtnText i').forEach(i => { i.className = ''; });
+      tunePaint('اقرأ الآن، أستمع إليك…');
+      Mu.start(d => { if (T === t) { t.d = d; const n = d.final.length + d.tent.length; if (n !== t.n) { t.n = n; t.grew = Date.now(); } tuneSaid(t, false); } }).then(() => {
+        clearInterval(t.timer);
+        t.timer = setInterval(() => { if (T !== t || t.state !== 'read') return clearInterval(t.timer); if (t.last && Date.now() - t.grew > TUNE_QUIET && Mu.quiet() > END_VOICE) tuneEnd(t); }, 250);
+      }, () => { if (T !== t) return; t.mic = false; t.state = 'again'; tunePaint('لا يمكن الوصول إلى الميكروفون — اسمح به من إعدادات المتصفح ثم أعد المحاولة.'); });
+    }, {});
+  }
+  // the words of it said so far, shown as they are heard
+  function tuneSaid(t, done) {
+    const d = t.d, h = d ? (done ? d.final : d.final + d.tent) : '';
+    if (!h) return null;
+    const ex = t.ex ||= TUNE_AYAS.map(ai => Mu.expect(ai)).reduce((a, b) => Mu.expect2(a, b));
+    const st = Match.words(ex, h, h.length, done, { freeLead: true, conf: d.conf?.slice(0, h.length), alts: d.alts?.slice(0, h.length) });
+    const els = document.querySelectorAll('#rtnText i');
+    st.forEach((x, i) => els[i]?.classList.toggle('ok', x.state === 'ok'));
+    t.last = st[st.length - 1].state !== 'todo';
+    return st;
+  }
+  function tuneEnd(t) {
+    clearInterval(t.timer);
+    t.state = 'wait'; tunePaint('لحظة…');
+    Mu.stop().then(() => {
+      if (T !== t) return;
+      t.mic = false;
+      const st = tuneSaid(t, true), ok = st ? st.filter(x => x.state === 'ok').length / st.length : 0;
+      // (what was heard for the words alone, not what came before them)
+      const said = st ? st.filter(x => x.at) : [], H = t.d?.final || '';
+      const a = said.length ? Match.charAt(H, said[0].at[0]) : 0, b = said.length ? Match.charAt(H, said[said.length - 1].at[1]) : 0, cf = (t.d?.conf || []).slice(a, b);
+      if (ok < TUNE_HEARD || !cf.length) {
+        t.state = 'again';
+        return tunePaint('لم أسمع الفاتحة كاملة بوضوح. اقترب من الهاتف في مكان هادئ واقرأها كلها ثم أعد المحاولة. ولم يتغيّر شيء من ضبطك.');
+      }
+      const u = cf.filter(c => c < TUNE_SURE).length / cf.length, l = u <= TUNE_CLEAR && ok >= 0.9 ? 'clear' : u > TUNE_NOISY || ok < 0.8 ? 'noisy' : 'mid';
+      store.set('mu.tune', { l, u: Math.round(u * 100), t: Date.now() });
+      t.state = 'done';
+      tunePaint(l === 'clear' ? 'صوتك واضح، فسيكون التنبيه دقيقًا: يُنبَّه على الحرف الواحد وعلى الكلمة الناقصة.'
+        : l === 'mid' ? 'ضُبط التنبيه على صوتك: يُنبَّه على الخطأ حين يُسمع بوضوح.'
+        : 'الصوت غير واضح تمامًا (ضجيج أو بُعد عن الهاتف أو سرعة)، فسيتساهل التنبيه كي لا يخطّئك وأنت مصيب، وقد تفوته أخطاء. أعد الضبط من الإعدادات في مكان أهدأ.');
+    });
+  }
+
   // ---- session
 
   // from an aya to the end of its surah, or just the ayas given (a review or a test);
@@ -584,10 +674,13 @@ const Recite = (() => {
     // (a surah carried on into the next: the session goes on as it is, never prepared again)
     // a reading going on (into the next surah, found by reciting) or a session brought back paused only needs the
     // model; anything else the reader begins is checked first, on its screen (withModel → prep)
+    if (!opts.carry && !opts.stream && !opts.restore && !teacher(() => start(from, review, opts))) return;
     const going = opts.carry || opts.stream || opts.seed || opts.restore || opts.checked;
     // without the microphone (a setting): the reader checks their own reading, see step(); nothing to prepare
     const manual = opts.restore ? !!opts.restore.manual : !(opts.carry || opts.stream || opts.seed) && setting('manual');
     if (!manual && (going ? !ready() : true)) return withModel(() => start(from, review, { ...opts, checked: true }), going ? null : { start: [from, review, opts] });
+    // (the first time with the microphone on this device: the short reading that tunes the checking, offered once)
+    if (!manual && opts.checked && MU() && !G && !store.get('mu.tuneAsked', false)) return tuneCard(() => start(from, review, opts));
     cancel();
     stopFind();
     stopAudio();
@@ -973,6 +1066,12 @@ const Recite = (() => {
   // and what was still being said then, the reading run on, took it for the word)
   // (AGAIN_GAP: the pause, in frames, that tells the word said again from one met further on)
   const AGAIN_GAP = 10, REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500, REC_FIND = 10;
+  // the reading's first word, its first sound not heard as itself (the microphone was only opening) and the
+  // rest as written: the haraka after that sound says nothing of the reader. The first sound heard, its haraka counts
+  function cutStart(heard, want) {
+    const a = Match.units(heard || ''), b = Match.units(want);
+    return a[0] !== b[0] && a.length === b.length && a.slice(2).every((u, q) => u === b[q + 2]);
+  }
   function muStrict(done) {
     const g = G;
     strictStep(done, true, false);
@@ -1003,13 +1102,13 @@ const Recite = (() => {
       // (the reader's pace, as it is now: read fast, each word is checked as the model can hear it at that
       // pace, a sound run over forgiven — never a word passed over: one left out is still stopped on)
       const quick = (G.speed || 0) > PACE_FAST;
-      const st = Match.words(ex, sub, fin, done, { fast: quick, freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
+      const st = Match.words(ex, sub, fin, done, { fast: quick, tight: tuned(), freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
       let x = st[i];
       const y = st[i + 1], want = ex.ph.slice(...ex.spans[i]);
       // (quick to move on: a word heard whole in what is still tentative is taken at once, not a second later
       // when the model's letters are final; a mistake is only ever judged on final letters)
       if (x.state === 'hear' && withTent && !settle && fin < sub.length) {
-        const t = Match.words(ex, sub, sub.length, false, { fast: quick, freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) })[i];
+        const t = Match.words(ex, sub, sub.length, false, { fast: quick, tight: tuned(), freeLead: m.lead || !!m.rec, freeStart: !!m.rec, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) })[i];
         if (t.state === 'ok') x = t;
       }
       const frame = u => m.at?.[c0 + Match.charAt(sub, u)];
@@ -1024,7 +1123,7 @@ const Recite = (() => {
       const over = st.slice(0, i).some(z => (z.state === 'ok' || z.state === 'hear' || z.state === 'err') && since(z));
       if (m.rec && x.state !== 'ok' && !over) {
         const c1 = Mu.expect(G.ayas[m.c], k - m.starts[m.c]), e1 = nx != null ? Mu.expect2(c1, Mu.expect(nx)) : c1;
-        const look = f => Match.words(e1, sub, f, done, { fast: quick, freeLead: true, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
+        const look = f => Match.words(e1, sub, f, done, { fast: quick, tight: tuned(), freeLead: true, conf: m.conf?.slice(c0, c0 + sub.length), alts: m.alts?.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length) });
         let s1 = look(fin);
         if (s1[0].state === 'hear' && withTent && !settle && fin < sub.length) { const t1 = look(sub.length); if (t1[0].state === 'ok') s1 = t1; }
         if ((s1[0].state === 'ok' || (s1[0].state === 'err' && !STOP_ON.has(s1[0].type))) && since(s1[0])) { x = s1[0]; y2 = s1[1]; }
@@ -1050,7 +1149,7 @@ const Recite = (() => {
       if (ok && !back) {
         // said: on to the next word. A haraka heard otherwise marked, as in the full reading (the first
         // word's, its first sound cut by the microphone opening, not)
-        if (soft && !(x.type === 'haraka' && k === m.firstK)) {
+        if (soft && !(x.type === 'haraka' && k === m.firstK && cutStart(x.heard, want))) {
           const e = MU_TYPE[x.type] || 'haraka';
           if (G.errs[k] !== 'hint') { G.errs[k] = e; G.heard[k] = { got: x.heard || '', want }; G.errU[k] = m.cut + x.at[1]; }
         } else if (!soft) {
@@ -1275,7 +1374,7 @@ const Recite = (() => {
       if (m.late) { const cc = Match.charAt(sub, Math.round(cu * 1.25) + 10); sub = sub.slice(0, cc); fin = Math.min(fin, cc); last = false; }
       if (m.letAt !== ai + ':' + m.w0) { m.letAt = ai + ':' + m.w0; m.letSeen = {}; }
       const lets = m.letSeen;
-      const st = Match.words(ex, sub, fin, last, { fast: fast(), freeLead: m.lead, conf: m.conf.slice(c0, c0 + sub.length), alts: m.alts.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length), letters: { ...letRules(), heard: (pk, k) => { if (k < cu) lets[k] = pk; } } });
+      const st = Match.words(ex, sub, fin, last, { fast: fast(), tight: tuned(), freeLead: m.lead, conf: m.conf.slice(c0, c0 + sub.length), alts: m.alts.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length), letters: { ...letRules(), heard: (pk, k) => { if (k < cu) lets[k] = pk; } } });
       // (a letter said as its like a second time: the first, in an aya before, marked too)
       for (const [pk, ks] of Object.entries(m.letPairs || {})) if (Array.isArray(ks) && ks.length && Object.values(lets).includes(pk) && letTimes(pk) >= letNeed(pk)) {
         for (const gk of ks) if (!G.errs[gk]) { G.errs[gk] = Match.pairType(pk); G.heard[gk] ||= { got: pk[1], want: pk[0] }; }
@@ -1453,8 +1552,8 @@ const Recite = (() => {
     return Mu.score(f0, f1x, texts).then(sc => {
       if (G !== g || !sc || sc[0] == null || sc[0] / Math.max(1, f1x - f0) < FIT) return;
       let changed = 0, added = false;
-      const swaps = [], left = i => sc[1 + i], any = {}, at = {};
-      asks.forEach(([kind, i], j) => { if (kind === 'any') any[i] = sc[1 + n + j]; else at[kind] = sc[1 + n + j]; });
+      const swaps = [], left = i => sc[1 + i], any = {}, at = {}, as = {};
+      asks.forEach(([kind, i], j) => { if (kind === 'any') any[i] = sc[1 + n + j]; else if (kind === 'wrong') as[i] = sc[1 + n + j]; else at[kind] = sc[1 + n + j]; });
       if (prev && at.after - sc[0] >= AFTER_BY && [...Array(prev.of).keys()].every(i => g.errs[prev.p0 + i] === 'skip')) { // (not already so, muRelocate)
         for (let i = 0; i < prev.of; i++) { g.errs[prev.p0 + i] = 'order'; delete g.heard[prev.p0 + i]; }
         const last = k0 + n - 1;
@@ -1466,7 +1565,9 @@ const Recite = (() => {
       // sound: said, however the model wrote it out. On 400 readings by learners judged correct, the
       // words wrongly marked sit at -0.5 to -2.5 a sound, a word really another at -3 to -8, one left
       // out at -5 to -12: three in four of the wrong marks taken back, one in twelve of the right ones)
-      const fits = i => any[i] != null && (sc[0] - any[i]) / Math.max(1, Match.units(w[i]).length) >= -ANY_BY;
+      // (one letter surely another, match.js opt.tight: the word as a whole always fits nearly; taken back
+      // only where the word as written fits at least as well as what was heard for it)
+      const fits = i => g.slip?.[k0 + i] && g.errs[k0 + i] === 'wrong' ? as[i] != null && sc[0] >= as[i] : any[i] != null && (sc[0] - any[i]) / Math.max(1, Match.units(w[i]).length) >= -ANY_BY;
       for (let i = 0; i < n; i++) if (RECHECK.includes(g.errs[k0 + i]) && fits(i)) { delete g.errs[k0 + i]; delete g.heard[k0 + i]; changed++; }
       // a word the matcher let pass (letters the model mishears are forgiven) that the written word
       // fits far worse than any sounds there (STRONG_BY a sound): another word said in its place
@@ -1530,12 +1631,12 @@ const Recite = (() => {
     const c0 = Match.charAt(heard, m.cut), sub = heard.slice(c0), conf = m.conf.slice(c0, c0 + sub.length), alts = m.alts.slice(c0, c0 + sub.length), at = m.at?.slice(c0, c0 + sub.length);
     const cur = Mu.expect(G.ayas[m.c], m.w0);
     const letters = letRules();
-    const st = Match.words(cur, sub, sub.length, false, { fast: fast(), freeLead: m.lead, conf, alts, at, letters });
+    const st = Match.words(cur, sub, sub.length, false, { fast: fast(), tight: tuned(), freeLead: m.lead, conf, alts, at, letters });
     const t = st.findLastIndex(x => x.state !== 'todo');
     if (t < 0) return;
     const part = { ph: cur.ph.slice(0, cur.spans[t][1]), spans: cur.spans.slice(0, t + 1), wasl: cur.wasl.filter(k => k <= t) };
     if (cur.tj) part.tj = cur.tj.filter(c => c < part.ph.length);
-    const fin = Match.words(part, sub, sub.length, true, { fast: fast(), freeLead: m.lead, conf, alts, at, letters });
+    const fin = Match.words(part, sub, sub.length, true, { fast: fast(), tight: tuned(), freeLead: m.lead, conf, alts, at, letters });
     muApply(fin.concat(st.slice(t + 1)), false, cur);
   }
 
@@ -1552,19 +1653,16 @@ const Recite = (() => {
       if (e === 'skip' && graced()) e = null; // read while the page was away: taken as said
       // (a word said right before in this reading, the reader having gone back over it since: not left out)
       if (e === 'skip' && G.once?.[k]) { e = null; (m.passed ||= {})[k] = true; }
-      // (the reading's very first word: its first sound is cut by the microphone opening, or by the reader
-      // beginning as it does; a haraka wrong there alone, the rest of the word as written, is not marked)
-      if (e === 'haraka' && k === (m.firstK ??= base) && i === 0 && cur?.spans[0]) {
-        const a = Match.units(x.heard || ''), b = Match.units(cur.ph.slice(...cur.spans[0]));
-        if (a.length === b.length && a.slice(2).every((u, q) => u === b[q + 2])) e = null;
-      }
+      // (the reading's very first word, its first sound cut by the microphone opening)
+      if (e === 'haraka' && k === (m.firstK ??= base) && i === 0 && cur?.spans[0] && cutStart(x.heard, cur.ph.slice(...cur.spans[0]))) e = null;
       // (left out or another, by the letters the model wrote: asked of what it heard there first)
-      if (e && x.state === 'err' && RECHECK.includes(e) && cur?.spans[i]) e = unheard(k, i, x, states, cur, e);
+      if (e && x.state === 'err' && !x.slip && RECHECK.includes(e) && cur?.spans[i]) e = unheard(k, i, x, states, cur, e);
       if (decided) {
         pos = tent = k + 1;
         if (e) {
           if (G.errs[k] !== e && G.errs[k] !== 'hint') { G.errs[k] = e; fresh = true; }
           if (x.at) G.errU[k] = m.cut + x.at[1];
+          (G.slip ||= {})[k] = !!x.slip;
           if (cur?.spans[i]) G.heard[k] = { got: x.heard || '', want: cur.ph.slice(...cur.spans[i]) };
           if (e === 'skip') skips.push([k, 'skip']);
         } else { if (x.state === 'ok' && G.errs[k] && saidAgain(k, x)) putRight(k); else if (G.errs[k] && G.errs[k] !== 'hint') delete G.errs[k]; if (x.state === 'ok') (G.once ||= {})[k] = true; }
@@ -1957,6 +2055,7 @@ const Recite = (() => {
 
   let F = null;
   function find() {
+    if (!teacher(find)) return;
     if (MU()) return findMu();
     withModel(() => {
       if (G) return;
@@ -2072,14 +2171,14 @@ const Recite = (() => {
         const c0 = Match.charAt(h, cut), cu = Match.units(cur.ph).length;
         let sub = h.slice(c0);
         if (Match.units(sub).length > cu * 1.5 + 45) sub = sub.slice(0, Match.charAt(sub, Math.round(cu * 1.25) + 10));
-        const st = Match.words(ex, sub, sub.length, false, { fast: fast(), freeLead: !guard, conf: conf.slice(c0, c0 + sub.length), alts: alts.slice(c0, c0 + sub.length), letters: letRules() });
+        const st = Match.words(ex, sub, sub.length, false, { fast: fast(), tight: tuned(), freeLead: !guard, conf: conf.slice(c0, c0 + sub.length), alts: alts.slice(c0, c0 + sub.length), letters: letRules() });
         const n0 = cur.spans.length, begun = more.length && st.slice(n0, n0 + 2).some(x => x.state === 'ok' || x.state === 'err');
         const upto = begun ? n0 : st.slice(0, n0).findLastIndex(x => x.state === 'ok' || x.state === 'err') + 1;
         for (let i = 0; i < upto; i++) if (st[i].state === 'err') {
           const e = MU_TYPE[st[i].type] || (st[i].heard?.length > 1 ? 'wrong' : 'skip'), row = [n + i, e, st[i].heard || '', cur.ph.slice(...cur.spans[i])];
           // (left out or another: asked of what the model heard there once the session has the reading
           // (saidVerify, as unheard() asks): the word, its neighbours said, and where they were heard)
-          if (RECHECK.includes(e) && st[i].at) {
+          if (RECHECK.includes(e) && st[i].at && !st[i].slip) {
             const said = y => (y.state === 'ok' || y.state === 'err') && y.at && y.at[1] > y.at[0];
             let L = i, Rr = i, u0 = st[i].at[0], u1 = st[i].at[1];
             while (L > 0 && i - L < VER_CTX && said(st[L - 1])) L--;
@@ -3450,7 +3549,9 @@ const Recite = (() => {
         ${toggle('sound', 'صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة')}
         ${toggle('blind', 'تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات')}
         ${toggle('weak', 'مواضع الضعف في المصحف', 'خط منقّط خفيف تحت كلمات أخطأت فيها')}
-        ${byMic() ? `<div class="group-label">الحروف</div>
+        ${byMic() ? `<div class="row rc-goal"><span class="main"><span class="t">ضبط التنبيه على صوتك</span><span class="s">${store.get('mu.tune', null) ? TUNE_SAYS[tuned()] + ' · أعده إن غيّرت المكان أو السماعة' : 'لم يُضبط بعد: اقرأ الفاتحة مرة ليعرف التطبيق كم يدقّق معك'}</span></span>
+          <button class="rc-not" data-rc-tune>${store.get('mu.tune', null) ? 'أعد الضبط' : 'اضبط'}</button></div>
+        <div class="group-label">الحروف</div>
         ${toggle('lHeavy', 'التفخيم والترقيق', 'س/ص، ت/ط، د/ض، ذ/ظ، ز/ظ، ق/ك: إن قُرئ أحدهما مكان الآخر')}
         ${toggle('lNear', 'الحروف المتقاربة', 'م/ن، ح/هـ، ع/ء، ذ/ز، ث/س: إن قُرئ أحدهما مكان الآخر')}` : ''}
         <div class="row rc-goal"><span class="main"><span class="t">هدف يومي</span><span class="s">عدد الآيات التي تسمّعها كل يوم</span></span>
@@ -3473,6 +3574,7 @@ const Recite = (() => {
   // how it works, in a few lines
   function helpHTML() {
     const tips = [
+      ['<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500V19.500"/></svg>', 'أداة مساعدة للمراجعة لا تُغني عن المعلّم: قد يفوتها خطأ أو تعلّم على صواب، ولا تفحص التجويد. القرآن يُؤخذ مشافهةً عن معلّم متقن.'],
       [MIC, 'اضغط رقم أي آية في المصحف ثم «تسميع»، أو الميكروفون أعلى الصفحة واقرأ: نجد الآية ونتابعك منها.'],
       ['<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>', '«إخفاء» يخفي ما بعد موضعك. إن توقفت، تظهر لك الكلمة التالية تلميحًا.'],
       ['<svg viewBox="0 0 24 24"><path d="M4 18h16" stroke-dasharray="2 3"/><path d="M8 13l4-7 4 7"/></svg>', 'المس الكلمة المخطوءة لترى ما سُمِع، أو لتسمعها، أو لتلغي الخطأ إن لم تخطئ.'],
@@ -3730,6 +3832,11 @@ const Recite = (() => {
       Mu.use(pick.dataset.rcPick);
       paintModels();
       Mu.saved().then(have => { if (have) toast(`سيُستعمل ${MU_NAMES[pick.dataset.rcPick]}`); else withModel(() => paintModels()); });
+      return true;
+    }
+    if (e.target.closest('[data-rc-tune]')) {
+      if (G?.run || F) { toast('أوقف التسميع أولًا ثم أعد الضبط'); return true; }
+      if (teacher(() => tuneCard())) tuneCard();
       return true;
     }
     if (e.target.closest('[data-rc-diag]')) {

@@ -3884,3 +3884,10 @@ b.hz4-v { font-size: 19px; font-weight: 900; }
 
 /* dev mode (the settings' foot, isDev() in app.js): styles to try out go under :root.dev */
 .set-dev { margin-top: 28px; }
+
+/* التسميع: the reading that tunes the checking (recite.js: tuneCard) */
+.rc-tune-t { margin: 0; padding: 12px 4px; font-family: rw-hafs, serif; font-size: 23px; line-height: 2.1; color: var(--ink); border-top: 1px solid var(--p-rule); border-bottom: 1px solid var(--p-rule); max-height: 46vh; overflow-y: auto; }
+.rc-tune-t i { font-style: normal; transition: color .2s; }
+.rc-tune.on .rc-tune-t i, #recTune.on .rc-tune-t i { color: var(--muted); }
+#recTune .rc-tune-t i.ok { color: var(--p-green); }
+.rc-tune-t b { font-weight: 400; font-size: .8em; color: var(--p-gold); }
