@@ -243,6 +243,7 @@ $('#dockMic').onclick = () => {
   if (typeof Recite === 'undefined') return;
   haptic(8);
   if (store.get('mic.told', false) || Recite.active()) return Recite.mic();
+  if (store.get('mu.where', 'server') === 'device') $('#miVoice').textContent = 'يعمل على جهازك دون إنترنت، وصوتك لا يغادره';
   show($('#micIntro'));
 };
 $('#miGo').onclick = () => { store.set('mic.told', true); hide($('#micIntro')); Recite.mic(); };
