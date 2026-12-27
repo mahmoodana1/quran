@@ -312,3 +312,9 @@ body.desk #sheet .pp-icons button:hover, body.desk #sheet .pp-back:hover { backg
 /* (a word said while the reciting bar or the player is up: under them, never over their buttons) */
 body.desk.rc-on #toast, body.desk:has(#player:not([hidden])) #toast { top: calc(var(--dk-top) + 66px); }
 #toast { pointer-events: none; }
+/* التسميع: its bar is at the top here, so «تجاوزها» goes under it; what is heard beside the rest, the bar wider for it */
+body.desk .rec-pass { bottom: auto; top: calc(100% + 6px); }
+body.desk #recBar { flex-wrap: nowrap; }
+body.desk #recBar:has(.rec-heard:not([hidden])) { max-width: min(860px, calc(100% - 24px)); width: min(860px, calc(100vw - var(--dk-l) - var(--dk-r) - 24px)); }
+body.desk #recBar .rec-heard { flex: 3 1 0; order: 0; padding: 0 6px; }
+body.desk .rec-heard p { font-size: 28px; line-height: 1.35; }

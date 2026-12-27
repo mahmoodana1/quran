@@ -404,10 +404,6 @@ svg { fill: currentColor; }
 .gear-btn svg { width: 17px; height: 17px; }
 .acts-head .gear-btn { margin-inline-start: auto; margin-inline-end: 8px; }
 #recBar .gear-btn { width: 34px; height: 34px; }
-/* the microphone, on or put away (recite.js: muteMic): struck through and lit while away */
-.rec-mute .slash { display: none; }
-.rec-mute.on .slash { display: block; }
-.rec-mute.on { background: var(--accent); color: var(--on-accent); }
 @media (max-width: 380px) { #recBar .gear-btn { width: 30px; height: 30px; } #recBar .rec-stop span { display: none; } #recBar .rec-stop { padding: 0 10px; } }
 
 /* aya actions */
@@ -3891,3 +3887,20 @@ b.hz4-v { font-size: 19px; font-weight: 900; }
 .rc-tune.on .rc-tune-t i, #recTune.on .rc-tune-t i { color: var(--muted); }
 #recTune .rc-tune-t i.ok { color: var(--p-green); }
 .rc-tune-t b { font-weight: 400; font-size: .8em; color: var(--p-gold); }
+
+/* what the app hears (recite.js: paintHeard): large, the newest always in sight, the older cut off at the right */
+#recBar { flex-wrap: wrap; }
+.rec-heard { flex: 1 0 100%; order: -2; min-width: 0; overflow: hidden; display: flex; justify-content: flex-end; padding: 2px 4px 4px; }
+.rec-heard[hidden] { display: none; }
+.rec-heard p { margin: 0; flex: none; min-width: 100%; white-space: nowrap; font-family: rw-hafs, serif; font-size: 38px; line-height: 1.6; color: var(--ink); }
+.rec-heard i { font-style: normal; }
+.rec-heard .bad { color: var(--c-marks); }
+.rec-heard .now { color: var(--p-green); }
+:root[data-theme="dark"] .rec-heard .now { color: var(--accent); }
+.rec-heard .idle { color: var(--muted); font-family: var(--ui); font-size: 18px; }
+/* the settings, a few at a time (recite.js: tour) */
+.rtr-dots { display: flex; justify-content: center; gap: 7px; }
+.rtr-dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--tint-2); transition: width .2s, background-color .2s; }
+.rtr-dots i.on { width: 20px; background: var(--p-green); }
+.rc-tour .group { text-align: right; margin: 0; }
+.rc-pickm.on { box-shadow: inset 0 0 0 1.5px var(--p-green); background: color-mix(in srgb, var(--p-green) 9%, transparent); border-radius: 14px; }

@@ -547,6 +547,7 @@ const Mu = (() => {
   // a voice heard: well above the room's own level (the quietest moment of the last 10 s or so).
   // m.loud, when it last was. A madd held at the end has no new letters, but is still being said
   function level(m, r, t) {
+    if (m.hushed) return;
     const L = (m.lv ||= new Float32Array(160).fill(Infinity));
     L[m.lvi = ((m.lvi || 0) + 1) % L.length] = r;
     let floor = Infinity;
@@ -567,6 +568,14 @@ const Mu = (() => {
     }
     return Date.now() - (m.loud || 0);
   }
+  // the app's own voice (the right word, played): the microphone sends silence meanwhile, else the model
+  // hears the word from the speaker and takes it for the reader's
+  function hush(on) {
+    const m = mic;
+    if (!m || !!m.hushed === on) return;
+    m.hushed = on; m.sound = Date.now();
+    m.stream?.getAudioTracks().forEach(t => { t.enabled = !on; });
+  }
   function release(m) {
     m.node?.port.postMessage('stop'); m.src?.disconnect(); m.node?.disconnect(); m.stream?.getTracks().forEach(t => t.stop());
     m.node = m.src = m.stream = null;
@@ -584,6 +593,7 @@ const Mu = (() => {
     m.unwatch = () => { clearInterval(m.timer); document.removeEventListener('pointerdown', tap, true); document.removeEventListener('visibilitychange', vis); };
     m.timer = setInterval(async () => {
       if (!m.on || busy || document.hidden) return;
+      if (m.hushed) m.sound = Date.now();
       if (shared) {
         const w = Atomics.load(shared.meta, 0), R = shared.ring, L = R.length;
         if (w !== seen) {
@@ -909,7 +919,7 @@ const Mu = (() => {
 
   return {
     CANDS, BASE_IDS, choice, mb, probe, upgrade, saved, savedVariants, use, bench: () => store.get('mu.bench', null), remove, load, prime, start, listen, stop, sounds, expect, expect2, locate, opening, path,
-    ready: () => ready, listening: () => !!mic, quiet, pace: () => ({ pace, near: refs ? refs.r.filter((_, i) => paceMask & 1 << i).map(([r]) => r) : [] }), lost: f => { onLost = f; }, sound: () => actx, info: () => info, recording,
+    ready: () => ready, listening: () => !!mic, quiet, hush, pace: () => ({ pace, near: refs ? refs.r.filter((_, i) => paceMask & 1 << i).map(([r]) => r) : [] }), lost: f => { onLost = f; }, sound: () => actx, info: () => info, recording,
     reprobe: () => { store.set('mu.choice', null); reset(); },
     rate, setRate, boost, score, warm, warmed: () => warmed, micCheck, micWhy: () => micErr, toCpu, lighter, room, keepFiles, dead: f => { onDead = f; },
     // the server: where it reads ('server' | 'device'), this opening's way round it, the time left today

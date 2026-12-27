@@ -144,7 +144,7 @@ const Recite = (() => {
     ['#recPrep', '#recIntro', '#recBrowser', '#recPower'].forEach(x => hide($(x)));
     store.set('recite.manual', true);
     if (G && !G.done) { if (!G.manual) muteMic(true); return; }
-    toast('التسميع بلا ميكروفون — تعود إليه متى شئت من زر الميكروفون في شريط التسميع', 4200);
+    toast('التسميع بلا ميكروفون — تعود إليه متى شئت من إعدادات التسميع', 4200);
     if (g?.start) start(...g.start);
   }
   // ---- the microphone's tasmee (the model on the phone) is heavy: where the phone looks likely to be
@@ -584,6 +584,44 @@ const Recite = (() => {
     return false;
   }
 
+  // ---- the settings, a few at a time, before the first tasmee (and again from the settings page): true once
+  // seen; else shown, and then() after. find: a search by voice, which needs the microphone: that not asked
+  const TOUR = [
+    { t: 'كيف تسمّع؟', s: 'اختر ما يناسبك، ولك أن تغيّره متى شئت.', mic: true },
+    { t: 'عند الخطأ', s: 'كيف ينبّهك التطبيق حين تخطئ؟', mus: true, sets: ['strict', 'say', 'sound'] },
+    { t: 'ما تراه وأنت تقرأ', s: 'ما يظهر على الشاشة أثناء التسميع.', sets: ['heard', 'hide', 'blind'] },
+    { t: 'دقة الحروف', s: 'هل ننبّهك إن قرأت حرفًا مكان شبيهه؟', mus: true, sets: ['lHeavy', 'lNear'] },
+  ];
+  function tour(then = null, find = false) {
+    if (then && store.get('recite.toured', false)) return true;
+    let i = 0;
+    const steps = () => TOUR.filter(x => !(x.mic && find) && !(x.mus && !MU()) && !(setting('manual') && !find && !x.mic && x.mus));
+    const paintT = () => {
+      const all = steps(), x = all[i], last = i === all.length - 1;
+      $('#rtrTitle').textContent = x.t; $('#rtrLead').textContent = x.s;
+      $('#rtrDots').innerHTML = all.map((_, q) => `<i${q === i ? ' class="on"' : ''}></i>`).join('');
+      $('#rtrBody').innerHTML = x.mic
+        ? [[false, 'بالميكروفون', 'تقرأ ويتابعك كلمةً كلمة، وينبّهك إلى أخطائك'], [true, 'بلا ميكروفون', 'تقرأ من حفظك، ثم تُظهر الآية وتعلّم أخطاءك بنفسك']]
+          .map(([v, t, s]) => `<button class="row rc-pickm${setting('manual') === v ? ' on' : ''}" data-rtr-manual="${v}" aria-pressed="${setting('manual') === v}"><span class="main"><span class="t">${t}</span><span class="s">${s}</span></span></button>`).join('')
+        : x.sets.filter(id => !(setting('manual') && !find && id !== 'blind')).map(id => toggle(id, ...SET_TEXT[id])).join('');
+      $('#rtrNote').hidden = !last;
+      $('#rtrNext').textContent = last ? (then ? 'ابدأ' : 'تم') : 'التالي';
+      $('#rtrBack').textContent = i ? 'السابق' : 'تخطَّ';
+    };
+    const end = () => { store.set('recite.toured', true); hide($('#recTour')); if (then) then(); else if (!$('#sheet').hidden) rerender(); };
+    $('#rtrNext').onclick = () => { if (i >= steps().length - 1) return end(); i++; paintT(); haptic(6); };
+    $('#rtrBack').onclick = () => { if (!i) return end(); i--; paintT(); };
+    $('#rtrBody').onclick = e => {
+      const c = e.target.closest('[data-rtr-manual]'), t = e.target.closest('[data-rc-set]');
+      if (c) { const v = c.dataset.rtrManual === 'true'; if (G && !G.done) { if (!!G.manual !== v) muteMic(v); } else store.set('recite.manual', v); }
+      else if (t) flip(t.dataset.rcSet); else return;
+      haptic(6); paintT();
+    };
+    paintT();
+    show($('#recTour'));
+    return false;
+  }
+
   // ---- the tuning: al-Fatiha read once, right. How much of it the model hears unsurely tells how far its
   // letters can be trusted with this voice, in this room, on this microphone (on 28 readers and rooms: 0.92
   // correlated with how many right words are then marked wrong), and so how closely to check (match.js TIGHT).
@@ -674,7 +712,10 @@ const Recite = (() => {
     // (a surah carried on into the next: the session goes on as it is, never prepared again)
     // a reading going on (into the next surah, found by reciting) or a session brought back paused only needs the
     // model; anything else the reader begins is checked first, on its screen (withModel → prep)
-    if (!opts.carry && !opts.stream && !opts.restore && !teacher(() => start(from, review, opts))) return;
+    if (!opts.carry && !opts.stream && !opts.restore) {
+      const on = () => start(from, review, opts);
+      if (!teacher(on) || !tour(on)) return;
+    }
     const going = opts.carry || opts.stream || opts.seed || opts.restore || opts.checked;
     // without the microphone (a setting): the reader checks their own reading, see step(); nothing to prepare
     const manual = opts.restore ? !!opts.restore.manual : !(opts.carry || opts.stream || opts.seed) && setting('manual');
@@ -723,6 +764,8 @@ const Recite = (() => {
         if (v && opts.stream) (G.saidVer ||= []).push({ k: k0 + i, e, ...v });
       }
       G.pos = G.tent = Math.min(words.length, k0 + opts.said.n);
+      G.once = {};
+      for (let k = k0; k < G.pos; k++) if (!G.errs[k]) G.once[k] = true;
       const m = G.mu;
       if (opts.stream) { m.cut = opts.said.at || 0; m.lead = false; } // the reading goes on from where it got to
       m.c = Math.max(0, m.starts.findLastIndex(k => k <= Math.min(G.pos, words.length - 1)));
@@ -793,7 +836,7 @@ const Recite = (() => {
       [I('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'), d ? 'اضغط <b>المسافة</b> أو انقر الصفحة لتظهر الآية وتتحقق منها، ثم اقرأ التي بعدها.' : '<b>المس الصفحة</b> أو زر العين لتظهر الآية وتتحقق منها، ثم اقرأ التي بعدها.'],
       [I('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'), d ? 'نسيت ما بعدها؟ <b>أطل الضغط</b> على المسافة أو الصفحة: تظهر الكلمات واحدةً واحدة حتى ترفع إصبعك.' : 'نسيت ما بعدها؟ <b>أطل اللمس</b>: تظهر الكلمات واحدةً واحدة حتى ترفع إصبعك.'],
       [I('<path d="M4 18h16" stroke-dasharray="2 3"/><path d="M8 13l4-7 4 7"/>'), `${d ? 'انقر' : 'المس'} أي <b>كلمة أخطأت فيها</b> لتعلّمها، ${d ? 'وانقرها' : 'والمسها'} ثانيةً لتلغي. تُحفظ أخطاؤك وتقدّمك كالمعتاد.`],
-      [MIC, 'زر الميكروفون في الشريط يعيدك إلى التسميع بالميكروفون متى شئت.'],
+      [MIC, 'زر الترس في الشريط يفتح الإعدادات، ومنها تعود إلى التسميع بالميكروفون متى شئت.'],
     ];
     $('#rhPoints').innerHTML = tips.map(([i, t]) => `<div>${i}<span>${t}</span></div>`).join('');
     $('#rhNote').textContent = n < 2 ? `يظهر هذا الشرح في أول ثلاث مرات (${ar(n + 1)} من ٣).` : 'هذه آخر مرة يظهر فيها هذا الشرح. تجده دائمًا في «كيف يعمل التسميع».';
@@ -869,6 +912,7 @@ const Recite = (() => {
     if (g.manual) { clearInterval(timer); timer = setInterval(tick, 500); paintBar(); return; }
     if (MU()) {
       const h = d => onMu(g, d);
+      if (sayOn() && Mu.sound() && g.words[g.pos]) wordSound(Mu.sound(), g.words[g.pos]);
       if (g.mu.stream && Mu.listening()) { g.mu.stream = false; Mu.listen(h); } // the reading that found the aya goes on
       else Mu.start(h).catch(noMic);
     } else Listen.start(audio => onPhrase(g, audio), on => { if (G === g) { G.voice = on; if (on) G.lastAct = Date.now(); paintBar(); } }, audio => onPartial(g, audio))
@@ -881,6 +925,7 @@ const Recite = (() => {
   }
   function pause() {
     if (!G?.run) return;
+    sayStop();
     keep(true);
     store.set(ALIVE, null);
     G.run = false; G.voice = false; G.secs += G.manual ? Math.min(MANUAL_IDLE, (Date.now() - G.t) / 1000) : (Date.now() - G.t) / 1000;
@@ -1128,7 +1173,10 @@ const Recite = (() => {
         if (s1[0].state === 'hear' && withTent && !settle && fin < sub.length) { const t1 = look(sub.length); if (t1[0].state === 'ok') s1 = t1; }
         if ((s1[0].state === 'ok' || (s1[0].state === 'err' && !STOP_ON.has(s1[0].type))) && since(s1[0])) { x = s1[0]; y2 = s1[1]; }
       }
-      const soft = x.state === 'err' && !STOP_ON.has(x.type);
+      // (the right word played: a wrong haraka is stopped on as well, once: heard so again, it is marked and
+      // the reading goes on, the model mishearing some)
+      const harStop = x.state === 'err' && x.type === 'haraka' && sayOn() && !settle && !G.harStop?.[k] && !(k === m.firstK && cutStart(x.heard, want));
+      const soft = x.state === 'err' && !STOP_ON.has(x.type) && !harStop;
       let ok = x.state === 'ok' || soft;
       // (a short word heard whole, its letters and madds: the matcher lets a sound of one go missing, so
       // «لَ» passed for «لَا» and «فِ» for «فِي»)
@@ -1193,6 +1241,7 @@ const Recite = (() => {
         continue;
       }
       if (wrong) {
+        if (harStop) (G.harStop ||= {})[k] = true;
         const e = x.state === 'err' ? MU_TYPE[x.type] || (x.heard?.length > 1 ? 'wrong' : 'skip') : next ? 'skip' : 'wrong';
         if (G.errs[k] !== 'hint' && !G.errs[k]) G.errs[k] = e;
         if (x.heard != null) G.heard[k] = { got: x.heard || '', want };
@@ -1207,6 +1256,7 @@ const Recite = (() => {
         G.tent = G.pos = k; G.stuck = k; G.errU[k] = m.cut;
         buzz();
         nope(k);
+        sayRight(k);
         break;
       }
       G.pos = k;
@@ -1267,6 +1317,7 @@ const Recite = (() => {
   function passWord() {
     const g = G, k = g?.pos;
     if (!g?.run || g.stuck == null || g.stuck !== k) return;
+    sayStop();
     g.errs[k] ||= 'skip';
     g.stuck = null; g.partWait = false; g.peek = false;
     g.pos = g.tent = k + 1; g.lastAct = Date.now();
@@ -1659,6 +1710,7 @@ const Recite = (() => {
       if (e && x.state === 'err' && !x.slip && RECHECK.includes(e) && cur?.spans[i]) e = unheard(k, i, x, states, cur, e);
       if (decided) {
         pos = tent = k + 1;
+        if (x.at) m.saidU = m.cut + x.at[1];
         if (e) {
           if (G.errs[k] !== e && G.errs[k] !== 'hint') { G.errs[k] = e; fresh = true; }
           if (x.at) G.errU[k] = m.cut + x.at[1];
@@ -1859,6 +1911,7 @@ const Recite = (() => {
   }
 
   function heard(text) {
+    if (G) G.said = text.trim().split(/\s+/).slice(-6).join(' ');
     G.lastAct = Date.now();
     G.tent = 0;
     if (strict()) return heardStrict(text);
@@ -2055,7 +2108,7 @@ const Recite = (() => {
 
   let F = null;
   function find() {
-    if (!teacher(find)) return;
+    if (!teacher(find) || !tour(find, true)) return;
     if (MU()) return findMu();
     withModel(() => {
       if (G) return;
@@ -2097,6 +2150,7 @@ const Recite = (() => {
   function findMu(checked) {
     const go = () => {
       if (G) return;
+      if (!store.get('mu.tuneAsked', false)) return tuneCard(go); // (the first time: al-Fatiha, to tune the checking)
       F = { voice: false, d: null, n: 0, grew: 0, same: 0, last: null };
       syncBubble();
       const f = F;
@@ -2105,6 +2159,7 @@ const Recite = (() => {
         if (F !== f) return;
         f.d = d;
         if (!f.voice) { f.voice = true; syncBubble(); }
+        $('#findHeard i').textContent = readable(Match.text(Match.units(d.final + d.tent).slice(-HEARD_TAIL))) || 'أستمع…';
       }).then(() => {
         if (F === f) f.timer = setInterval(() => { if (F !== f) clearInterval(f.timer); else { alive(); checkFind(f); } }, FIND_EVERY);
       }, () => { stopFind(); toast('لا يمكن الوصول إلى الميكروفون — اسمح به من إعدادات المتصفح'); });
@@ -2288,6 +2343,9 @@ const Recite = (() => {
   function syncBubble() {
     const pill = $('#micPill');
     pill.hidden = !F;
+    const fh = $('#findHeard'), fon = !!F && MU() && setting('heard');
+    if (fon && fh.hidden) fh.querySelector('i').textContent = 'أستمع…';
+    fh.hidden = !fon;
     pill.classList.toggle('voice', !!F?.voice);
     $('#micPillTxt').textContent = !F ? '' : F.busy || F.found ? 'أبحث عن الآية…' : F.voice || F.ever ? 'أستمع…' : 'اقرأ آيةً، وأجدها لك';
     document.body.classList.toggle('rc-on', !!G);
@@ -2369,14 +2427,13 @@ const Recite = (() => {
     // (stopped at a word: said again, or passed over by a tap)
     const stuck = !!G.run && !G.manual && !G.done && G.stuck != null && G.stuck === G.pos;
     $('#recPass').hidden = !stuck;
+    $('#recPass span').textContent = G.saying ? 'أنصِت ثم أعد الكلمة، أو' : 'أعد الكلمة، أو';
     $('#recBar').classList.toggle('manual', !!G.manual);
     $('#recHide').hidden = !!G.manual || !!G.test;
-    $('#recMute').classList.toggle('on', !!G.manual);
-    $('#recMute').setAttribute('aria-pressed', !!G.manual);
-    $('#recMute').setAttribute('aria-label', G.manual ? 'عُد إلى الميكروفون' : 'بلا ميكروفون');
     $('#recTitle').textContent = G.manual ? (G.peek ? 'هذه الكلمة التالية' : 'اقرأ الآية ثم أظهرها')
       : !G.run ? (G.pos ? 'متوقف مؤقتًا' : 'اضغط وابدأ القراءة')
-      : G.busy ? 'يتعرّف على ما قرأت…' : G.voice ? 'يستمع…' : G.peek ? 'هذه الكلمة التالية' : 'اقرأ، أنا أستمع';
+      : G.saying ? 'أنصِت' : stuck ? 'أعِدها' : G.busy ? 'يتعرّف على ما قرأت…' : G.voice ? 'يستمع…' : G.peek ? 'هذه الكلمة التالية' : 'اقرأ، أنا أستمع';
+    paintHeard();
     const bl = blind();
     $('#recSub').textContent = bl ? (G.test ? `اختبار · ${ayaCount(G.ayas.length)}${n ? ' · ' + errs(n) : ''}${put}` : n ? errs(n) + put : nf ? put.slice(3) : 'تسميع أعمى') : `${ayaLabel(w.ai)}${n ? ' · ' + errs(n) : ''}${put}`;
     // (on the server: the time left today, always in sight)
@@ -2396,6 +2453,69 @@ const Recite = (() => {
     $('#recHide').setAttribute('aria-pressed', G.hide);
     // this aya's share of the bar, like the player
     $('#recProg').style.transform = `scaleX(${bl ? 0 : G.pos >= G.words.length ? 1 : w.wi / w.of})`;
+  }
+
+  // ---- what the app hears, written large in the bar (setting heard): the last words taken, as the mushaf
+  // writes them, a wrong one as it was heard, in red; then the sounds coming in, not yet a word
+  const HEARD_WORDS = 5, HEARD_TAIL = 26;
+  // the model's phonetic script as it can be read: long vowels as letters, runs once, its own marks out
+  const readable = s => s.replace(/[ڇؙ۪ۜـ]/g, '').replace(/(ا|ۦ|ۥ|ں|۾)\1+/g, '$1').replace(/ۦ/g, 'ي').replace(/ۥ/g, 'و').replace(/ٲ/g, 'ا').replace(/ں/g, 'ن').replace(/۾/g, 'م')
+    .replace(/ءَا/g, 'آ').replace(/ء(?=[َُ])/g, 'أ').replace(/ء(?=ِ)/g, 'إ').replace(/([ء-ي])\1+/g, '$1ّ');
+  function paintHeard() {
+    const el = $('#recHeard'), on = setting('heard') && !G.manual;
+    el.hidden = !on;
+    if (!on) return;
+    const parts = [], m = G.mu, bad = k => G.errs[k] && G.errs[k] !== 'hint' && !G.gone.has(k);
+    if (m) {
+      const got = k => { const h = G.heard?.[k]?.got; return h ? `<i class="bad">${esc(readable(h))}</i>` : ''; };
+      for (let k = Math.max(0, G.pos - HEARD_WORDS); k < G.pos; k++) parts.push(bad(k) ? got(k) : G.once?.[k] ? `<i>${esc(wordText(G.words[k]))}</i>` : '');
+      const U = Match.units(m.final + m.tent), from = Math.max(m.cut || 0, m.saidU || 0), tail = Match.text(U.slice(Math.max(from, U.length - HEARD_TAIL)));
+      if (G.stuck != null && G.stuck === G.pos && tail.length < 2) parts.push(got(G.pos));
+      if (tail) parts.push(`<i class="now">${esc(readable(tail))}</i>`);
+    } else if (G.said) parts.push(`<i>${esc(G.said)}</i>`);
+    const h = parts.filter(Boolean).join(' ') || `<i class="idle">${G.run ? 'أستمع…' : '…'}</i>`;
+    if (el._h !== h) { el._h = h; el.firstElementChild.innerHTML = h; }
+  }
+
+  // ---- the right word, played where the reader was stopped (setting say, with «كلمة بكلمة»), and then
+  // the word waited for. Through the session's own sound (a phone lets nothing else play by itself),
+  // the microphone silent meanwhile. No sound to be had (no internet): the low tone alone, as before
+  const SAY_AFTER = 380, SAY_FETCH = 2500, SAY_MAX = 6000;
+  let sayNow = null;
+  const sayBuf = new Map();
+  function sayStop() {
+    const s = sayNow;
+    if (!s) return;
+    sayNow = null;
+    try { s.src?.stop(); } catch {}
+    Mu.hush(false);
+    s.g.saying = false;
+  }
+  function wordSound(ctx, w) {
+    const [s, a] = META.hafs[R.ayas[w.ai][5]], p = n => String(n).padStart(3, '0'), url = `${WORD_AUDIO}${p(s)}_${p(a)}_${p(w.wi + 1)}.mp3`;
+    if (!sayBuf.has(url)) {
+      if (sayBuf.size > 60) sayBuf.clear();
+      sayBuf.set(url, fetch(url).then(x => { if (!x.ok) throw 0; return x.arrayBuffer(); }).then(b => ctx.decodeAudioData(b)).catch(() => { sayBuf.delete(url); return null; }));
+    }
+    return sayBuf.get(url);
+  }
+  async function sayRight(k) {
+    const g = G, ctx = MU() && sayOn() && Mu.sound?.();
+    if (!ctx || ctx.state === 'closed') return;
+    sayStop();
+    const s = sayNow = { g, src: null }, live = () => sayNow === s && G === g && g.run && g.stuck === k, wait = ms => new Promise(r => setTimeout(r, ms));
+    const [buf] = await Promise.all([Promise.race([wordSound(ctx, g.words[k]), wait(SAY_FETCH)]), wait(SAY_AFTER)]);
+    if (!live() || !buf || ctx.state !== 'running') { if (sayNow === s) sayNow = null; return; }
+    Mu.hush(true); g.saying = true; paintBar();
+    s.src = ctx.createBufferSource(); s.src.buffer = buf; s.src.connect(ctx.destination); s.src.start();
+    const end = Date.now() + Math.min(SAY_MAX, buf.duration * 1000) + 150;
+    while (live() && Date.now() < end) await wait(60);
+    if (sayNow !== s) return;
+    const still = live(), m = g.mu;
+    sayStop();
+    // (what was being said as it began to play, cut short by it, is no try at the word)
+    if (still && m) { m.cut = Math.max(m.cut, Match.units(m.final).length); if (m.at?.length) m.stopF = m.at[m.at.length - 1]; m.stopAt = Date.now(); g.lastAct = Date.now(); }
+    if (G === g) paintBar();
   }
 
   // ---- the end of a session
@@ -2807,7 +2927,18 @@ const Recite = (() => {
     return hz?.rv?.left[0] ?? hz?.L?.a ?? pageInfo(S.page).first;
   }
 
-  const SET_ON = { manual: false, sound: true, strict: true, lHeavy: true, lNear: true }; // settings on unless turned off
+  const SET_TEXT = {
+    manual: ['بلا ميكروفون', 'تختبر نفسك بنفسك: الآيات مخفية، تقرأ الآية من حفظك ثم تُظهرها وتلمس ما أخطأت فيه. بلا نموذج ولا ميكروفون'],
+    strict: ['كلمة بكلمة', 'إن تجاوزت كلمة أو أخطأت فيها توقّف عندها حتى تقرأها صحيحة (فتُعدّ مصحّحة ولا تُحفظ) أو تلمس «تجاوزها». ولك أن ترجع كلمات أو آيات فتعيدها'],
+    say: ['أسمعني الكلمة الصحيحة', 'عند الخطأ تُنطَق لك الكلمة صحيحةً، ثم ينتظر أن تعيدها. ويشمل خطأ الحركة · يعمل مع «كلمة بكلمة» ويحتاج إلى الإنترنت'],
+    sound: ['صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة'],
+    heard: ['اكتب ما يسمعه التطبيق', 'بخط كبير في شريط التسميع، والخطأ ملوّنًا كما سُمِع'],
+    hide: ['ابدأ والكلمات مخفية', 'تظهر كل كلمة حين تقرؤها'],
+    blind: ['تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات'],
+    lHeavy: ['التفخيم والترقيق', 'س/ص، ت/ط، د/ض، ذ/ظ، ز/ظ، ق/ك: إن قُرئ أحدهما مكان الآخر'],
+    lNear: ['الحروف المتقاربة', 'م/ن، ح/هـ، ع/ء، ذ/ز، ث/س: إن قُرئ أحدهما مكان الآخر'],
+  };
+  const SET_ON = { manual: false, sound: true, strict: true, say: true, heard: true, lHeavy: true, lNear: true }; // settings on unless turned off
   // how often the words are read (Mu.rate): the same mistakes caught either way
   const RATE_NOTE = {
     auto: 'كل ربع ثانية إن أطاق جهازك، وأقل على الأجهزة البطيئة كي لا تسخن',
@@ -2832,8 +2963,18 @@ const Recite = (() => {
   };
   const letNeed = pk => Match.pairType(pk) === 'near' ? 3 : LET_OFTEN;
   const letRules = () => ({ heavy: setting('lHeavy') && !fast() && !light(), near: setting('lNear') && !fast() && !light(), often: (pk, need = LET_OFTEN) => letTimes(pk) + (Object.values(G?.mu?.letSeen || {}).includes(pk) ? 0 : 1) >= need });
+  // the right word played at a mistake goes with «كلمة بكلمة» (it is what waits for the word again): turned on, it turns that on
+  const sayOn = () => setting('say') && setting('strict');
+  function flip(id) {
+    if (id === 'say') { const v = !sayOn(); store.set('recite.say', v); if (v) store.set('recite.strict', true); }
+    else store.set('recite.' + id, !setting(id));
+    if (id === 'sound' && setting(id)) { if (MU()) Mu.prime(); chime(true); }
+    weakMap = null;
+    paintMarks();
+    if (G) paintBar();
+  }
   const toggle = (id, label, sub) => {
-    const on = setting(id);
+    const on = id === 'say' ? sayOn() : setting(id);
     return `<button class="row rc-set" data-rc-set="${id}" role="switch" aria-checked="${on}">
       <span class="main"><span class="t">${label}</span><span class="s">${sub}</span></span><span class="tog${on ? ' on' : ''}"><i></i></span></button>`;
   };
@@ -3161,7 +3302,7 @@ const Recite = (() => {
       <div class="tq-quick">
         <button data-rc-view="test">${ICONS.test}<span>اختبرني</span></button>
         <button data-rc-find>${ICONS.find}<span>ابحث بصوتك</span></button>
-        <button data-rc-manual class="${manual ? 'on' : ''}" aria-pressed="${manual}"><svg viewBox="0 0 24 24"><path d="M12 3.5a3 3 0 00-3 3v5a3 3 0 006 0v-5a3 3 0 00-3-3zM6.5 11a5.5 5.5 0 0011 0M12 16.5v4"/><path d="M4.5 4.5l15 15"/></svg><span>${manual ? 'بلا ميكروفون ✓' : 'بلا ميكروفون'}</span></button>
+        <button data-rc-view="set">${ICONS.gear}<span>الإعدادات</span></button>
       </div>`;
 
     // ---- today's wird: a row each, ticked when done
@@ -3543,17 +3684,19 @@ const Recite = (() => {
     function setHTML() {
       const byMic = () => MU() && !setting('manual'); // (what the microphone's reading is judged by: not shown without it)
       return `<div class="group">
-        ${toggle('manual', 'بلا ميكروفون', 'تختبر نفسك بنفسك: الآيات مخفية، تقرأ الآية من حفظك ثم تُظهرها وتلمس ما أخطأت فيه. بلا نموذج ولا ميكروفون')}
-        ${setting('manual') ? '' : toggle('strict', 'كلمة بكلمة', 'تُتابَع الكلمة التي أنت عندها وحدها: إن تجاوزتها أو قرأتها بغير وجهها سمعت تنبيهًا ولم تتقدّم حتى تقرأها صحيحة (فتُعدّ مصحّحة ولا تُحفظ) أو تلمس «تجاوزها». ولك أن ترجع كلمات أو آيات فتعيدها')}
-        ${setting('manual') ? '' : toggle('hide', 'ابدأ والكلمات مخفية', 'تظهر كل كلمة حين تقرؤها')}
-        ${toggle('sound', 'صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة')}
-        ${toggle('blind', 'تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات')}
+<button class="row" data-rc-tour><span class="main"><span class="t">شرح الإعدادات خطوةً خطوة</span><span class="s">الأهم منها، واحدةً واحدة</span></span><svg viewBox="0 0 24 24" class="go"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+        <div class="group-label">الميكروفون</div>
+        ${toggle('manual', ...SET_TEXT.manual)}
+        ${byMic() ? `<div class="group-label">عند الخطأ</div>${['strict', 'say'].map(id => toggle(id, ...SET_TEXT[id])).join('')}` : ''}
+        ${toggle('sound', ...SET_TEXT.sound)}
+        <div class="group-label">ما تراه</div>
+        ${setting('manual') ? '' : ['heard', 'hide'].map(id => toggle(id, ...SET_TEXT[id])).join('')}
+        ${toggle('blind', ...SET_TEXT.blind)}
         ${toggle('weak', 'مواضع الضعف في المصحف', 'خط منقّط خفيف تحت كلمات أخطأت فيها')}
+        ${byMic() ? '<div class="group-label">الدقة</div>' : ''}
         ${byMic() ? `<div class="row rc-goal"><span class="main"><span class="t">ضبط التنبيه على صوتك</span><span class="s">${store.get('mu.tune', null) ? TUNE_SAYS[tuned()] + ' · أعده إن غيّرت المكان أو السماعة' : 'لم يُضبط بعد: اقرأ الفاتحة مرة ليعرف التطبيق كم يدقّق معك'}</span></span>
           <button class="rc-not" data-rc-tune>${store.get('mu.tune', null) ? 'أعد الضبط' : 'اضبط'}</button></div>
-        <div class="group-label">الحروف</div>
-        ${toggle('lHeavy', 'التفخيم والترقيق', 'س/ص، ت/ط، د/ض، ذ/ظ، ز/ظ، ق/ك: إن قُرئ أحدهما مكان الآخر')}
-        ${toggle('lNear', 'الحروف المتقاربة', 'م/ن، ح/هـ، ع/ء، ذ/ز، ث/س: إن قُرئ أحدهما مكان الآخر')}` : ''}
+        ${['lHeavy', 'lNear'].map(id => toggle(id, ...SET_TEXT[id])).join('')}` : ''}
         <div class="row rc-goal"><span class="main"><span class="t">هدف يومي</span><span class="s">عدد الآيات التي تسمّعها كل يوم</span></span>
           <span class="rc-chips">${[0, 5, 10, 20].map(n => `<button data-rc-goal="${n}"${goal === n ? ' class="on"' : ''}>${n ? ar(n) : 'لا'}</button>`).join('')}</span></div>
         ${MU() ? '' : `<div class="row rc-goal"><span class="main"><span class="t">سرعة التعرّف</span><span class="s">السريع أخفّ وأسرع بمرتين، والدقيق أثبت قليلًا</span></span>
@@ -3578,7 +3721,7 @@ const Recite = (() => {
       [MIC, 'اضغط رقم أي آية في المصحف ثم «تسميع»، أو الميكروفون أعلى الصفحة واقرأ: نجد الآية ونتابعك منها.'],
       ['<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>', '«إخفاء» يخفي ما بعد موضعك. إن توقفت، تظهر لك الكلمة التالية تلميحًا.'],
       ['<svg viewBox="0 0 24 24"><path d="M4 18h16" stroke-dasharray="2 3"/><path d="M8 13l4-7 4 7"/></svg>', 'المس الكلمة المخطوءة لترى ما سُمِع، أو لتسمعها، أو لتلغي الخطأ إن لم تخطئ.'],
-      ['<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', 'بلا ميكروفون (زر الميكروفون أعلى هذه اللوحة أو في شريط التسميع): تقرأ الآية من حفظك ثم تلمس الصفحة لتظهر، وتطيل اللمس لتظهر كلمةً كلمة، وتلمس ما أخطأت فيه لتعلّمه.'],
+      ['<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', 'بلا ميكروفون (من إعدادات التسميع): تقرأ الآية من حفظك ثم تلمس الصفحة لتظهر، وتطيل اللمس لتظهر كلمةً كلمة، وتلمس ما أخطأت فيه لتعلّمه.'],
       ['<svg viewBox="0 0 24 24"><path d="M12 3.5l2.4 5 5.4.6-4 3.7 1.1 5.4L12 15.5l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/></svg>', `تُتقَن الآية بقراءتها صحيحة في ${ar(MASTER_DAYS)} أيام مختلفة، فتخرج من مواضع الضعف.`],
       ['<svg viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg>', SRV() ? 'يعمل على خادمنا فيسرع على أي هاتف: يُرسل صوتك أثناء التسميع فقط ولا يُحفظ، ولك ساعتان يوميًا بالأولوية. ولتعمل دون إنترنت اختر «جهازي» في الإعدادات.' : 'يعمل على جهازك دون إنترنت، وصوتك لا يغادره.'],
     ];
@@ -3790,7 +3933,7 @@ const Recite = (() => {
     if (pk) { setPlan(+pk.dataset.rcPlan); return true; }
     // (a page of its own over the panel, or back to it)
     // the microphone, on or put away, from the panel's head: every session begun from then on
-    if (e.target.closest('[data-rc-manual]')) {
+    if (e.target.closest('[data-rc-set="manual"]')) {
       const off = !setting('manual');
       // (to the microphone: on a phone that looks slow, said once first)
       if (!off && !(G && !G.done) && !power(() => { store.set('recite.manual', false); rerender(); toast('التسميع بالميكروفون: يتابعك التطبيق كلمةً كلمة', 3000); }, null)) return true;
@@ -3834,6 +3977,7 @@ const Recite = (() => {
       Mu.saved().then(have => { if (have) toast(`سيُستعمل ${MU_NAMES[pick.dataset.rcPick]}`); else withModel(() => paintModels()); });
       return true;
     }
+    if (e.target.closest('[data-rc-tour]')) { tour(); return true; }
     if (e.target.closest('[data-rc-tune]')) {
       if (G?.run || F) { toast('أوقف التسميع أولًا ثم أعد الضبط'); return true; }
       if (teacher(() => tuneCard())) tuneCard();
@@ -3903,13 +4047,10 @@ const Recite = (() => {
     const set = e.target.closest('[data-rc-set]');
     if (set) {
       const id = set.dataset.rcSet;
-      store.set('recite.' + id, !setting(id));
-      if (id === 'sound' && setting(id)) { if (MU()) Mu.prime(); chime(true); }
-      weakMap = null;
+      flip(id);
       const y = $('#sheetBody').scrollTop;
       renderSheet();
       $('#sheetBody').scrollTop = y;
-      paintMarks();
       return true;
     }
     const row = e.target.closest('[data-rc-aya]');
@@ -3952,7 +4093,7 @@ const Recite = (() => {
   $('#recPass').onclick = passWord;
   $('#recStop').onclick = () => { if (!G) return; if (G.pos) finish(); else cancel(); };
   // the microphone put away, or taken up again
-  $('#recMute').onclick = () => muteMic();
+  $('#recGear').onclick = () => openSheet('recite', 'set');
 
   $('#recWord').addEventListener('click', e => {
     const b = e.target.closest('[data-rw]');

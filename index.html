@@ -141,11 +141,12 @@
   <div id="recSrv" class="rec-srv" role="status" hidden></div>
   <button id="recPass" class="rec-pass" hidden><span>أعد الكلمة، أو</span><b>تجاوزها</b></button>
   <div class="pl-track"><i id="recProg"></i></div>
+  <div id="recHeard" class="rec-heard" aria-label="ما يسمعه التطبيق" hidden><p></p></div>
   <button id="recToggle" class="pl-main" aria-label="إيقاف مؤقت"><svg viewBox="0 0 24 24" class="ic-mic"><path d="M12 3.5a3 3 0 00-3 3v5a3 3 0 006 0v-5a3 3 0 00-3-3zM6.5 11a5.5 5.5 0 0011 0M12 16.5v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><svg viewBox="0 0 24 24" class="ic-play"><path d="M8.5 5.5v13l10.5-6.5z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><svg viewBox="0 0 24 24" class="ic-show"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg></button>
   <div class="pl-info"><b id="recTitle"></b><small id="recSub"></small></div>
   <div class="pl-ctrl">
     <button id="recHide" class="rec-hide" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span>إخفاء</span></button>
-    <button id="recMute" class="x-btn gear-btn rec-mute" aria-pressed="false" aria-label="بلا ميكروفون"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3.5a3 3 0 00-3 3v5a3 3 0 006 0v-5a3 3 0 00-3-3zM6.5 11a5.5 5.5 0 0011 0M12 16.5v4"/><path class="slash" d="M4.5 4.5l15 15"/></svg></button>
+    <button id="recGear" class="x-btn gear-btn" aria-label="إعدادات التسميع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
     <button id="recStop" class="rec-stop" aria-label="إنهاء التسميع"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor"/></svg><span>إنهاء</span></button>
   </div>
 </div>
@@ -302,6 +303,9 @@
   <button id="micPillX" class="x-btn" aria-label="إيقاف"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round"/></svg></button>
 </div>
 
+<!-- and what is heard while looking, large (recite.js: findMu) -->
+<div id="findHeard" class="bar mini find-heard" hidden><div class="rec-heard"><p><i></i></p></div></div>
+
 <!-- the dock's mic, first time: what it does -->
 <section id="micIntro" class="modal" hidden>
   <div class="card rc-intro">
@@ -333,6 +337,18 @@
       <div><svg viewBox="0 0 24 24"><path d="M5 12.5l4.500 4.500L19 7.500"/></svg><span>اعرض حفظك على معلّمك، واجعل هذا عونًا بين الدروس</span></div>
     </div>
     <div class="actions"><button id="rtcOk" class="primary">فهمت</button></div>
+  </div>
+</section>
+
+<!-- the settings, a few at a time, the first time (recite.js: tour) -->
+<section id="recTour" class="modal" hidden>
+  <div class="card rc-intro rc-tour">
+    <div id="rtrDots" class="rtr-dots" aria-hidden="true"></div>
+    <h2 id="rtrTitle"></h2>
+    <p class="rc-lead" id="rtrLead"></p>
+    <div class="group" id="rtrBody"></div>
+    <p class="note" id="rtrNote">تجد هذه الإعدادات وغيرها دائمًا من زر الإعدادات في شريط التسميع، وفي لوحة التسميع.</p>
+    <div class="actions"><button id="rtrNext" class="primary">التالي</button><button id="rtrBack">تخطَّ</button></div>
   </div>
 </section>
 
