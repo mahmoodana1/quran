@@ -847,24 +847,26 @@ const Mu = (() => {
   // same reading fits the same text equally wherever it is; ok, err: its words
   // heard right and wrong there; g: the word counted from the Quran's start; cut: the heard sounds
   // before its first word, a false start, left out)
-  function locate(heard, conf, alts, n = 10) {
+  // (range: [first aya, last aya], looked in alone)
+  function locate(heard, conf, alts, n = 10, range = null) {
     // an isti'adha or a basmala said first is set aside (the basmala is al-Fatiha's
     // first aya here, which would be found instead of the aya read after it)
     const lead = opening(heard);
     if (lead === null) return [];
     if (lead.cut > 0) {
       const U = Match.units(heard), rest = Match.text(U.slice(lead.cut));
-      const found = locate(rest, conf && Match.unitConf(heard, conf).slice(lead.cut), alts && Match.unitAlts(heard, alts).slice(lead.cut), n);
+      const found = locate(rest, conf && Match.unitConf(heard, conf).slice(lead.cut), alts && Match.unitAlts(heard, alts).slice(lead.cut), n, range);
       // al-Fatiha read from its start, its basmala and all: from its basmala
       if (lead.basmala) for (const x of found) if (x.ai === 1 && x.w === 0) Object.assign(x, { ai: 0, g: 0 });
-      for (const x of found) x.cut += lead.cut;
+      for (const x of found) { x.cut += lead.cut; x.open = lead.cut; }
       return found;
     }
     const q = whole(), h = skeleton(heard).slice(0, 160), votes = new Map();
     for (let i = 0; i + 3 <= h.length; i++) {
       const l = q.grams.get(h.slice(i, i + 3));
-      if (!l || l.length > COMMON) continue;
-      for (const p of l) { const b = Math.floor((p - i) / BUCKET); votes.set(b, (votes.get(b) || 0) + 1); }
+      if (!l || (!range && l.length > COMMON)) continue;
+      for (const p of l) {
+        if (range && (q.at[p] < q.word0[range[0]] || q.at[p] >= q.word0[range[1] + 1])) continue; const b = Math.floor((p - i) / BUCKET); votes.set(b, (votes.get(b) || 0) + 1); }
     }
     const v = b => votes.get(b) || 0;
     const tops = [...votes.keys()].map(b => [b, v(b) + Math.max(v(b - 1), v(b + 1))]).sort((x, y) => y[1] - x[1]);
@@ -896,8 +898,9 @@ const Mu = (() => {
       const said = new Uint8Array(heard.length + 1);
       for (const x of st) if (x.state === 'ok' && x.at) for (let k = x.at[0]; k < x.at[1]; k++) said[k] = 1;
       const g = words[first], [ai, w] = q.where(g);
+      if (range && (ai < range[0] || ai > range[1])) continue;
       if (ai === 0) continue; // a basmala alone is not where a reading is
-      out.push({ ai, w, g, fit: said.reduce((a, b) => a + b, 0), ok, err, cut: st[first].at?.[0] || 0 });
+      out.push({ ai, w, g, fit: said.reduce((a, b) => a + b, 0), ok, err, cut: st[first].at?.[0] || 0, open: 0 });
     }
     // the same place found from two votes: once, at its best
     out.sort((x, y) => y.fit - x.fit || x.err - y.err);

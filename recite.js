@@ -974,7 +974,9 @@ const Recite = (() => {
   // (AGAIN_GAP: the pause, in frames, that tells the word said again from one met further on)
   const AGAIN_GAP = 10, REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500, REC_FIND = 10;
   function muStrict(done) {
+    const g = G;
     strictStep(done, true, false);
+    if (G !== g) return; // (found elsewhere: another session)
     if (G.pos >= G.words.length) return G.chain ? chain() : finish();
     follow();
     paint();
@@ -1083,6 +1085,7 @@ const Recite = (() => {
       const wrong = (x.state === 'err' && after(x)) || next || later || (!m.rec && finU > Math.round(wu * 1.5) + 5) || (part && after(x) && (done || settle || (y && y.state !== 'todo') || Mu.quiet() > PART_QUIET));
       // (before stopping: is it the words before being said again?)
       const b = back || wrong && !done && !settle ? wentBack(k, sub.slice(0, fin), since0, finU - Math.round(wu * 1.5) - 5) : null;
+      if (wrong && !b && !settle && refind()) return;
       if (b === 'wait') { G.pos = G.tent = k; G.partWait = true; break; }
       if (b) {
         if (b.c !== m.c) toast(`رجعت إلى الآية ${ar(R.ayas[G.ayas[b.c]][1])}`);
@@ -1248,6 +1251,7 @@ const Recite = (() => {
       m.open = false;
       if (o?.cut) m.cut += o.cut;
     }
+    if (!done && astray()) return;
     if (strict()) return muStrict(done);
     for (let guard = 0; guard < 40 && m.c < G.ayas.length; guard++) {
       const ai = G.ayas[m.c];
@@ -1987,7 +1991,7 @@ const Recite = (() => {
   }
   // Muaalem: the reading so far, looked up in the whole Quran (begun at any
   // word); the session then goes on with it, from that word
-  const FIND_EVERY = 250, QUIET = 1500, QUIET_VOICE = 700, FIND_MIN = 16, FOUND_GO = 1300;
+  const FIND_EVERY = 250, QUIET = 1500, QUIET_VOICE = 700, FIND_MIN = 16;
   const FIND_WORDS = 3; // words heard right at the place, at least (its lead over every other place says the rest)
   const FIND_MARGIN = 12; // heard sounds the best place must explain beyond any other
   // checked: the steps already seen to (after an update, or the model brought back mid-search)
@@ -2008,6 +2012,13 @@ const Recite = (() => {
     };
     if (checked) go(); else withModel(go, { find: true });
   }
+  // (near: found on the page open or in its surah, what was heard fitting it whole: the next look agreeing is enough)
+  function findSure(r, same, n, quiet) {
+    if (!r || same < 1) return false;
+    const lead = r.fit - r.next;
+    if (r.near && (lead >= NEAR_MARGIN || quiet)) return true;
+    return lead >= 2 * FIND_MARGIN && (r.ok >= 5 || same >= 2) || same >= 2 && (lead >= FIND_MARGIN && r.ok >= 4 || (n > 150 && same >= 4) || (quiet && (lead >= 3 || same >= 3)));
+  }
   // many places in the Quran read alike: go only once one fits clearly better
   // than any other, and has stayed the best for a second; when the reader has
   // stopped, a smaller lead is enough, and places said the same way are told
@@ -2026,7 +2037,7 @@ const Recite = (() => {
     // phone): keep the page free between looks at least as long as a look took
     if (Date.now() < (f.nextAt || 0)) return;
     if (quiet) f.quietAt = n;
-    const t0 = Date.now(), r = locateMu(h, d.conf, d.alts);
+    const t0 = Date.now(), r = locateNear(h, d.conf, d.alts);
     f.nextAt = Date.now() + (Date.now() - t0);
     f.same = r && f.last != null && Math.abs(r.g - f.last) <= 1 ? f.same + 1 : 0;
     f.last = r ? r.g : null;
@@ -2034,8 +2045,7 @@ const Recite = (() => {
     // (far ahead of any other on five words or more, the next look agreeing is enough; on fewer, two
     // looks: «فلا أقسم ب…» opens several ayas; a lead of one margin, on four words at least: three
     // fit by chance after a false start, وجمع الشم… بل يريد read as …ومنكم من يريد)
-    const lead = r ? r.fit - r.next : 0;
-    const sure = r && f.same >= 1 && (lead >= 2 * FIND_MARGIN && (r.ok >= 5 || f.same >= 2) || f.same >= 2 && (lead >= FIND_MARGIN && r.ok >= 4 || (n > 150 && f.same >= 4) || (quiet && (lead >= 3 || f.same >= 3))));
+    const sure = findSure(r, f.same, n, quiet);
     if (!sure) { if (n > 320 || (quiet && Date.now() - f.grew > 6000)) { stopFind(); toast('لم أجد الآية — اقرأ أكثر من آية'); } return; }
     clearInterval(f.timer);
     Mu.boost(false);
@@ -2088,67 +2098,48 @@ const Recite = (() => {
     } catch { /* what was reached so far */ }
     return { n, errs, at };
   }
+  // found: there at once, the page and the reading, nothing shown between
   function found(ai, w = 0, said = { n: 0, errs: [] }) {
-    const p = R.ayas[ai][2], turn = p !== S.page;
-    if (turn) goTo(p);
-    S.focus = ai; paintMarks();
-    setTimeout(() => showFound(ai, w, said), turn ? 420 : 40);
-  }
-  function showFound(ai, w, said) {
-    // (the reading still listened to: the session takes it over; else, a reading of its own, prepared)
-    const go = () => start(ai, null, Mu.listening() ? { w0: w, said, stream: true } : { w0: w, said });
-    const pg = slots[1]?.firstElementChild;
-    const own = pg ? [...pg.querySelectorAll(`.w[data-a="${ai}"]`)] : [];
-    if (!own.length) return go(); // (not on the page shown: no place to fall into)
-    const lines = own[0].closest('.lines'); // (its own page's: two may be shown)
-    const box = $('#recFound'), aya = $('#rfAya'), fs = parseFloat(getComputedStyle(own[0]).fontSize) || 24;
-    aya.textContent = '';
-    aya.style.fontFamily = getComputedStyle(lines).fontFamily;
-    aya.style.fontSize = Math.min(fs * 1.45, 40) + 'px';
-    let wi = 0;
-    own.forEach(el => {
-      const c = el.cloneNode(true), end = el.classList.contains('end');
-      c.className = end ? 'w end' : 'w';
-      c.style.color = getComputedStyle(el).color;
-      // the words before the one found faded; those said since, as the session shows words said
-      if (!end) { if (wi < w) c.classList.add('rf-before'); else if (wi < w + said.n) c.classList.add('rc-done'); wi++; }
-      else if (wi > w && wi <= w + said.n) c.classList.add('rc-done');
-      if (c.classList.contains('rc-done')) c.style.color = '';
-      aya.append(c, ' ');
-    });
-    box.classList.remove('landing');
-    // (it goes on by itself after FOUND_GO, as the line under it fills; a tap goes at once)
-    const bar = box.querySelector('.rf-bar');
-    bar.classList.remove('run'); void bar.offsetWidth; bar.classList.add('run');
-    clearTimeout(box.auto);
-    box.auto = setTimeout(() => box.onclick?.({ target: box }), FOUND_GO);
-    box.onclick = e => {
-      box.onclick = null;
-      clearTimeout(box.auto);
-      if (e.target.closest('#rfCancel')) { hide(box); S.focus = null; paintMarks(); if (!G) Mu.stop(); return; }
-      // not the aya read: what was heard is let go, and the search begins again, listening afresh
-      if (e.target.closest('#rfAgain')) { hide(box); S.focus = null; paintMarks(); Mu.stop().then(() => { if (!G && !F) findMu(true); }); return; }
-      // each word from where it is shown to where it is on the page
-      const clones = [...aya.querySelectorAll('.w')];
-      clones.forEach((c, i) => {
-        const a = c.getBoundingClientRect(), b = own[i]?.getBoundingClientRect();
-        if (!b) { c.style.opacity = '0'; return; }
-        c.style.transformOrigin = '0 0';
-        c.style.transform = `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.width / a.width || 1})`; // (the same glyphs: as wide as on the page, which may be drawn scaled)
-        c.classList.remove('rf-before');
-      });
-      box.classList.add('landing');
-      setTimeout(() => { box.hidden = true; box.classList.remove('landing'); aya.textContent = ''; go(); }, 640);
-    };
-    show(box);
+    // (the page of the word being said, which may be past the aya found)
+    let a = ai, ws = ayaWords(a), i = w + said.n;
+    while (i >= ws.length && R.ayas[a + 1]?.[0] === R.ayas[ai][0]) { i -= ws.length; ws = ayaWords(++a); }
+    const p = (ws[Math.min(i, ws.length - 1)] || ws[0])?.p ?? R.ayas[ai][2];
+    if (p !== S.page) goTo(p);
     haptic(12);
+    // (the reading still listened to: the session takes it over; else, a reading of its own, prepared)
+    start(ai, null, Mu.listening() ? { w0: w, said, stream: true } : { w0: w, said });
+  }
+  // still in the aya the header mic found: a word that doesn't fit may be the wrong place found (words
+  // said alike in two). What was heard from the beginning looked for again, in the whole Quran: clearly
+  // another place, the reading goes on from there
+  // (looked for as more is heard, REFIND sounds at a time, while a mistake stands in that aya)
+  const REFIND = 8;
+  function astray() {
+    const g = G, m = g.mu;
+    if (!g.found || m.c > 1) return false;
+    // (gone on into the next aya already: with two mistakes or more in the two)
+    return Object.keys(g.errs).filter(k => +k < (m.starts[m.c + 1] ?? g.words.length) && g.errs[k] !== 'hint').length > m.c
+      && Match.units(m.final + m.tent).length - (g.refindN || 0) >= REFIND && refind();
+  }
+  function refind() {
+    const g = G, m = g.mu, moves = g.moves || 0;
+    if (!g.found || m.c > 1 || moves >= 2 || !Mu.listening()) return false;
+    const h = m.final + m.tent;
+    g.refindN = Match.units(h).length;
+    const r = locateMu(h, m.conf, m.alts);
+    if (!r || g.ayas.slice(0, 9).includes(r.ai) || r.fit - r.next < FIND_MARGIN || r.ok < 4) return false;
+    const said = reached(r, h, m.conf, m.alts);
+    g.saved = true; g.keepMic = true; // (the wrong guess: nothing of it kept)
+    found(r.ai, r.w, said);
+    if (G && G !== g) G.moves = moves + 1;
+    return true;
   }
   // where the reading fits best: { ai, w, g, fit, next (the runner-up's fit) },
   // equal fits going to the one nearest the page open
   // (most of its words heard right; or, a noisy or fast reading, half of them, the place far ahead of
   // any other all the same)
-  function locateMu(h, conf, alts) {
-    const all = Mu.locate(h, conf, alts, 6), right = x => x.ok / Math.max(1, x.ok + x.err);
+  function locateMu(h, conf, alts, range = null) {
+    const all = Mu.locate(h, conf, alts, 6, range), right = x => x.ok / Math.max(1, x.ok + x.err);
     const top = all[0], other = all.slice(1).reduce((m, x) => Math.max(m, x.fit), 0);
     const fits = all.filter(x => x.ok >= FIND_WORDS && (right(x) >= 0.75 || x === top && right(x) >= 0.5 && x.fit - other >= 2.5 * FIND_MARGIN));
     if (!fits.length) return null;
@@ -2159,11 +2150,36 @@ const Recite = (() => {
     const rest = all.filter(x => x !== fits[0] && Math.abs(x.g - fits[0].g) > 1).reduce((m, x) => Math.max(m, x.fit), 0);
     return { ...fits[0], next: Math.max(fits[1]?.fit ?? 0, rest) };
   }
+  // the header mic's search: the page open first, then its surah (or surahs), then the whole Quran. A place
+  // near is taken when all that was heard is its words, but for NEAR_REST of it (or NEAR_TAIL sounds: the word
+  // being said): a phrase said in many places is the one here; read on into other words, it is looked for further
+  const NEAR_REST = 0.15, NEAR_TAIL = 9, NEAR_MARGIN = 6;
+  function nearRanges() {
+    const pages = S.two ? [S.page - (S.page % 2 ? 0 : 1), S.page + (S.page % 2 ? 1 : 0)].filter(p => R.pages[p - 1]) : [S.page];
+    const inf = pages.map(pageInfo).filter(x => x.first != null);
+    if (!inf.length) return [];
+    let a = Math.min(...inf.map(x => x.first)), b = Math.max(...inf.map(x => x.last));
+    const page = [a, b], s0 = R.ayas[a][0], s1 = R.ayas[b][0];
+    while (a > 0 && R.ayas[a - 1][0] === s0) a--;
+    while (b + 1 < R.ayas.length && R.ayas[b + 1][0] === s1) b++;
+    return [page, [a, b]];
+  }
+  function locateNear(h, conf, alts) {
+    const n = Match.units(h).length;
+    for (const range of nearRanges()) {
+      const r = locateMu(h, conf, alts, range);
+      if (r && n - (r.open || 0) - r.fit <= Math.max(NEAR_TAIL, NEAR_REST * n)) return { ...r, near: true };
+    }
+    return locateMu(h, conf, alts);
+  }
   function locate(text) {
     if (norm(text).trim().split(/\s+/).length < 2) return null;
     buildIndex();
-    const best = ayaScore(text)[0];
-    if (!best || best.score < 0.8) return null;
+    const all = ayaScore(text).filter(x => x.score >= 0.8);
+    if (!all.length) return null;
+    // (the page open first, then its surah, then the rest: of those that fit about as well)
+    const near = nearRanges(), good = all.filter(x => x.score >= all[0].score - 0.05);
+    const best = near.map(([a, b]) => good.find(x => R.fromHafs[x.h] >= a && R.fromHafs[x.h] <= b)).find(Boolean) || all[0];
     const ai = R.fromHafs[best.h];
     return ai >= 0 ? ai : null;
   }

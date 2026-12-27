@@ -1395,7 +1395,7 @@ let updLater = false;
 function offerUpdate() {
   if (!UPD.stale || UPD.busy() || updLater || !$('#updReady').hidden) return;
   // not over a recitation's screens (its preparation, the place found, its summary)
-  if (['#recPrep', '#recFound', '#recDone'].some(q => $(q) && !$(q).hidden)) return;
+  if (['#recPrep', '#recDone'].some(q => $(q) && !$(q).hidden)) return;
   $('#upVer').textContent = '';
   fetch('sw.js', { cache: 'no-store' }).then(r => r.text()).then(t => {
     const v = /quran-v(\d+)/.exec(t)?.[1];
