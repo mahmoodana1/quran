@@ -45,6 +45,10 @@ const Match = (() => {
   }
 
   // costs, precomputed per pair of sounds: [cost, mistake type]
+// letters heard for a word that are not its own: this many with any of its own missing, or two with
+  // FOREIGN_MISS of its own missing, or as many as its own (its letters met here and there in others). (On 5532 words of 12 reciters read right: 39 marked, 38 without it;
+  // of 1900 words said as another, 90.7% caught, 86.3% without it)
+  const FOREIGN = 3, FOREIGN_MISS = 0.3;
   const TYPES = [null, 'haraka', 'letter', 'missing', 'extra', 'madd', 'ghunna', 'heavy', 'near', 'maddlong', 'maddnone']; // (and 'order': see words())
   let K = 0, built = 0, SUBC, SUBT, DELC, DELT, INSC, INST, LET, ISMADD, ISHAR;
   // (re)build the tables when sounds were added
@@ -349,6 +353,27 @@ const Match = (() => {
     if (opt.freeStart && back0 < start) start = back0;
     const refs = expected.refs;
     const tj = opt.tajweed || opt.onTj ? tajweed(E, expected._len, expected._w, H, Hlen, Hc, al, pos, end, opt.onTj, opt.tjSkip || expected._tj, expected.ends ? new Set(expected.ends) : null, typeof opt.tajweed === 'object' ? opt.tajweed : undefined, Hdur) : null;
+    // another word that shares a few of its letters (يَستَخِفُّونَ for يَعقِلُونَ), or a stretch of several: the sounds
+    // of it that are not the word's come out as added ones, each too cheap to tell. So the letters heard from
+    // the word's first sound to its last are set against its own, in any order: FOREIGN or more that are not
+    // its own (heard surely), while some of its own are missing
+    const foreign = (a, b) => {
+      let p0 = -1, p1 = -1;
+      for (let k = a; k < b; k++) if (al[k]) { if (p0 < 0) p0 = pos[k]; p1 = pos[k]; }
+      if (p0 < 0) return false;
+      const own = [];
+      for (let k = a; k < b; k++) if (LET[E[k]] && !(k > a && E[k - 1] === E[k])) own.push(E[k]);
+      const n = own.length;
+      let extra = 0;
+      for (let i = p0; i <= p1; i++) {
+        const h = H[i];
+        if (!LET[h] || (i > p0 && H[i - 1] === h)) continue;
+        let q = own.indexOf(h);
+        if (q < 0) q = own.findIndex(x => alike.has(CH[x] + CH[h]) || PAIR.has(CH[x] + CH[h]) || runnerUp(i, x));
+        if (q >= 0) own.splice(q, 1); else if (!unsure(i)) extra++;
+      }
+      return extra >= Math.max(FOREIGN + 1, n) || (extra >= FOREIGN && own.length >= 1) || (extra >= 2 && own.length >= Math.max(1, n * FOREIGN_MISS));
+    };
     const out = expected._w.map(([a, b], wi) => {
       if (b <= start) return { state: 'pre' };
       if (a >= end) return { state: 'todo' };
@@ -379,6 +404,7 @@ const Match = (() => {
       if (short && har >= 1) for (let k = a; k < Math.min(b, end); k++) if (type[k] === 1 && pos[k] >= 0 && (!Hc || Hc[pos[k]] >= hsure)) harSure = true;
       if (b <= end && b > a && hits * 3 < len) { sum = 1; t = 3; } // most of the word not heard at all: left out
       else if (letc >= 1.2 && (opt.fast ? bag(a, b) * 3 < lets : (lhits < lets * 0.5 || letc >= 2.4) && !(short && most))) { sum = letc; t = tl || 2; }
+      else if (!opt.fast && b <= end && foreign(a, b)) { sum = 1; t = 2; }
       else if (sim >= 1) { sum = sim; t = st; }
       else if (har >= 1 && harSure) { sum = har; t = 1; }
       const at = [pos[a], Math.min(b, end) > a ? pos[Math.min(b, end) - 1] + 1 : pos[a]]; // where in the heard units

@@ -30,7 +30,7 @@ const Recite = (() => {
     heavy: 'خلطت بين حرف مفخّم ونظيره المرقّق', near: 'أبدلت حرفًا بحرف قريب منه', maddlong: 'زدت في المدّ الطبيعي', maddnone: 'مددت حرفًا لا مدّ فيه' };
   const MASTER_DAYS = 3;
   const HINT_AFTER = 7000; // ms of silence on a hidden word before it shows
-  const CLS = ['rc-weak', 'rc-here', 'rc-done', 'rc-now', 'rc-hid', 'rc-blind', 'rc-peek', 'rc-wrong', 'rc-haraka', 'rc-skip', 'rc-hint', 'rc-madd', 'rc-ghunna', 'rc-order', 'rc-heavy', 'rc-near', 'rc-maddlong', 'rc-maddnone'];
+  const CLS = ['rc-weak', 'rc-here', 'rc-done', 'rc-now', 'rc-hid', 'rc-blind', 'rc-peek', 'rc-wrong', 'rc-haraka', 'rc-skip', 'rc-hint', 'rc-madd', 'rc-ghunna', 'rc-order', 'rc-heavy', 'rc-near', 'rc-maddlong', 'rc-maddnone', 'rc-fixed'];
   // hidden, and blind (a setting): no trace of the words ahead, their number or their ayas'
   const blind = () => !!G?.hide && !G.done && (G.test || store.get('recite.blind', false));
   // Muaalem listens in Hafs (its phonetic script is Hafs's)
@@ -596,7 +596,7 @@ const Recite = (() => {
     if (!review) for (let a = from; a < R.ayas.length && R.ayas[a][0] === R.ayas[from][0] && ayas.length < 300; a++) ayas.push(a);
     const words = ayas.flatMap(ayaWords);
     if (!words.length) return;
-    G = { ayas, words, idx: new Map(words.map((w, k) => [w.p + ':' + w.n, k])), pos: 0, errs: {}, gone: new Set(),
+    G = { ayas, words, idx: new Map(words.map((w, k) => [w.p + ':' + w.n, k])), pos: 0, errs: {}, fixed: {}, errU: {}, gone: new Set(),
       manual, hide: manual || !!opts.test || !!opts.hide || (!opts.seed && store.get('recite.hide', false)), light: MU() && !manual && !!store.get('recite.light', false), run: false, secs: 0, busy: 0,
       review: !!review && !opts.test && !opts.kind, kind: opts.kind || null, test: !!opts.test, lastP: null, miss: 0, tent: 0, found: !!opts.stream };
     // Muaalem: c = the aya being said (in G.ayas), w0 = its first word still to
@@ -613,7 +613,7 @@ const Recite = (() => {
     // brought back after the page reloaded: where it was, paused
     const back = opts.restore;
     if (back) {
-      Object.assign(G, { pos: back.pos, tent: back.pos, errs: back.errs, gone: new Set(back.gone), secs: back.secs, hide: back.hide, review: back.review, kind: back.kind || null, chain: !back.review && !back.test && !back.kind });
+      Object.assign(G, { pos: back.pos, tent: back.pos, errs: back.errs, fixed: back.fixed || {}, gone: new Set(back.gone), secs: back.secs, hide: back.hide, review: back.review, kind: back.kind || null, chain: !back.review && !back.test && !back.kind });
       if (G.mu) {
         const m = G.mu;
         m.c = Math.max(0, m.starts.findLastIndex(k => k <= G.pos));
@@ -629,7 +629,6 @@ const Recite = (() => {
         G.errs[k0 + i] = e; G.heard[k0 + i] = { got, want };
         if (v && opts.stream) (G.saidVer ||= []).push({ k: k0 + i, e, ...v });
       }
-      G.mu.goneAt = (opts.said.gone || []).filter(x => k0 + x.k < words.length).map(x => ({ ...x, k: k0 + x.k })); // (a madd not heard there: counted on)
       G.pos = G.tent = Math.min(words.length, k0 + opts.said.n);
       const m = G.mu;
       if (opts.stream) { m.cut = opts.said.at || 0; m.lead = false; } // the reading goes on from where it got to
@@ -735,6 +734,7 @@ const Recite = (() => {
         g.heard ||= {};
         m.c = Math.max(0, m.starts.findLastIndex(k => k <= Math.min(g.pos, g.words.length - 1)));
         m.w0 = Math.max(0, g.pos - m.starts[m.c]);
+        fresh0(g);
         Object.assign(m, { cut: 0, final: '', tent: '', conf: null, alts: null, lead: true, open: true });
       }
       store.set('recite.manual', false);
@@ -750,7 +750,7 @@ const Recite = (() => {
   function keep(now = false) {
     if (!G || G.done || (!now && Date.now() - keptAt < 3000)) return;
     keptAt = Date.now();
-    store.set(LIVE(), { t: Date.now(), ayas: G.ayas, pos: G.pos, errs: G.errs, gone: [...G.gone], heard: G.heard,
+    store.set(LIVE(), { t: Date.now(), ayas: G.ayas, pos: G.pos, errs: G.errs, fixed: G.fixed, gone: [...G.gone], heard: G.heard,
       secs: G.secs + (G.run ? (Date.now() - G.t) / 1000 : 0), hide: G.hide, review: G.review, kind: G.kind, test: G.test, manual: G.manual });
   }
   function restore() {
@@ -819,6 +819,7 @@ const Recite = (() => {
         }
         m.w0 = Math.max(0, Math.min(G.pos - m.starts[m.c], G.words[m.starts[m.c]].of));
         if (m.w0 >= G.words[m.starts[m.c]].of && m.c + 1 < G.ayas.length) { m.c++; m.w0 = 0; }
+        fresh0(g);
         m.cut = 0; m.final = ''; m.conf = null; m.alts = null; m.lead = false; m.rec = false; m.open = true;
       });
     } else Listen.stop();
@@ -870,14 +871,14 @@ const Recite = (() => {
     if (grew) speed(g);
     behind(g, d);
     muFollow(false);
+    if (G === g) stampErrs(g);
     if (grew) g.grewAt = Date.now();
     atEnd(g);
   }
   // a phone too slow to keep up with the reader (a full read's letters out LIGHT_LAG after their
   // sound came in, the middle of the last LIGHT_N reads): the model then reads in long catch-up
-  // stretches, where a madd's or a ghunna's length and a letter's weight are heard wrong, and were
-  // marked wrongly. The light way then: words and harakat checked as ever, lengths and letters
-  // told from their like not. By itself both ways (back under LIGHT_OK), said once; kept for the
+  // stretches, where a letter's weight is heard wrong, and was marked wrongly. The light way then:
+  // words and harakat checked as ever, letters told from their like not. By itself both ways (back under LIGHT_OK), said once; kept for the
   // next session to begin as this one ended
   const LIGHT_LAG = 2000, LIGHT_OK = 1200, LIGHT_N = 6;
   function behind(g, d) {
@@ -890,7 +891,7 @@ const Recite = (() => {
     if (!g.light && mid > LIGHT_LAG) {
       g.light = true; g.lags = [];
       store.set('recite.light', true);
-      if (!g.lightSaid && (setting('tjMadd') || setting('tjGhunna'))) { g.lightSaid = true; toast('هاتفك يتأخر عن قراءتك: وضع خفيف، بلا فحص المدّ والغنّة', 3500); }
+      if (!g.lightSaid && (setting('lHeavy') || setting('lNear'))) { g.lightSaid = true; toast('هاتفك يتأخر عن قراءتك: وضع خفيف، بلا فحص الحروف المتقاربة', 3500); }
     } else if (g.light && mid < LIGHT_OK) { g.light = false; g.lags = []; store.set('recite.light', false); }
   }
   const light = () => G ? !!G.light : false;
@@ -911,6 +912,27 @@ const Recite = (() => {
     if (n < FAST_N || !t) return;
     g.speed = n / (t * 0.04);
   }
+
+  // ---- a mistake put right: the reader went back (or was stopped) and said the word right. The mark is
+  // taken out of the mistakes and the word shown as corrected, for this session only: nothing of it is
+  // saved (save() reads errs). errU[k]: how far the reading was heard (in units) when k was marked, so
+  // that a mark the matcher takes back on the same sounds (misheard) isn't called a correction
+  function putRight(k) {
+    const e = G.errs[k];
+    if (!e || e === 'hint') return;
+    if (!G.gone.has(k)) { G.fixed[k] = e; haptic(8); }
+    delete G.errs[k]; delete G.errU[k]; G.gone.delete(k);
+    if (G.heard) delete G.heard[k];
+  }
+  const saidAgain = (k, x) => !!x?.at && G.mu.cut + x.at[0] >= (G.errU[k] ?? 0) - 1;
+  const fresh0 = g => { if (g.mu) g.mu.saidU = 0; for (const k in g.errs) g.errU[k] = -1; };
+  // (a mark made anywhere: from what was heard up to now; made again on a word put right, a mistake again)
+  function stampErrs(g) {
+    const n = Match.units(g.mu.final).length;
+    for (const k in g.errs) { g.errU[k] ??= n; delete g.fixed[k]; }
+    for (const k in g.errU) if (!g.errs[k]) delete g.errU[k];
+  }
+  const fixedWords = () => Object.keys(G.fixed).map(Number).filter(k => !G.errs[k]).sort((a, b) => a - b);
 
   // the last word of the session heard, and nothing more for a moment: it is judged as said (a stop
   // drops its last vowel, and the last sounds are final only a second or more later) and the session ends.
@@ -949,7 +971,8 @@ const Recite = (() => {
   const PACE_FAST = 12;
   // (REC_FIND: the word itself is found in what is said from 0.4 s after the stop: none says it again sooner,
   // and what was still being said then, the reading run on, took it for the word)
-  const REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500, REC_FIND = 10;
+  // (AGAIN_GAP: the pause, in frames, that tells the word said again from one met further on)
+  const AGAIN_GAP = 10, REC_BACK = 8, REC_REACT = 20, REC_GRACE = 1500, REC_FIND = 10;
   function muStrict(done) {
     strictStep(done, true, false);
     if (G.pos >= G.words.length) return G.chain ? chain() : finish();
@@ -1014,15 +1037,32 @@ const Recite = (() => {
       // (said again after a stop, or read fast: one of a short word's sounds may go unheard, so as not to hold up the reader)
       // (with what the next word was given too: a word left out, the one before it gives up its end to it — «كَا»
       // for «كَانَ», «نَ» for the «مِنَ» left out — and was stopped on, said right)
+      // (the word before's end as it was when taken, saidU: sounds that fit nothing make the matcher take all
+      // that was heard for a lead-in, and the words said right would count as heard since)
+      const from = Math.max(i > 0 && st[i - 1].at ? st[i - 1].at[1] : 0, m.rec ? 0 : Math.min((m.saidU ?? 0) - m.cut, Match.units(sub).length));
+      // (since it was taken: the matcher may have stretched that word since, over sounds after it)
+      const since0 = m.rec ? 0 : Math.max(0, Math.min(from, (m.saidU ?? 0) - m.cut));
+      // (a word made of sounds met here and there in a long stretch: the words before said again, perhaps)
+      const back = ok && !done && !settle && !m.rec && x.at && x.at[1] - since0 > Match.units(want).length + 5 ? wentBack(k, sub.slice(0, fin), since0, BACK_WAIT) : null;
       G.partWait = false;
-      if (ok) {
+      if (ok && !back) {
         // said: on to the next word. A haraka heard otherwise marked, as in the full reading (the first
         // word's, its first sound cut by the microphone opening, not)
         if (soft && !(x.type === 'haraka' && k === m.firstK)) {
           const e = MU_TYPE[x.type] || 'haraka';
-          if (!G.errs[k]) { G.errs[k] = e; G.heard[k] = { got: x.heard || '', want }; }
-        } else if (!soft && G.errs[k] !== 'hint') (G.once ||= {})[k] = true;
-        G.pos = G.tent = k + 1; G.peek = false;
+          if (G.errs[k] !== 'hint') { G.errs[k] = e; G.heard[k] = { got: x.heard || '', want }; G.errU[k] = m.cut + x.at[1]; }
+        } else if (!soft) {
+          // (put right: after a stop a short word is let through with a sound unheard, so as not to hold the
+          // reader up; its mark then stays)
+          // (nor when it is only met further on, in a reading that went on or went elsewhere: said again, it
+          // comes right after the stop, or after a pause, with the words before it in a row if any)
+          const again = !m.rec || !G.errs[k] || runInto(k, sub, x.at, frame);
+          if (G.errs[k] && again && (Match.units(want).length > SHORT_U || [x.heard || '', (x.heard || '') + lend(want, x.heard || '', y2)].some(h => Match.whole(want, h, { wasl: ex.wasl.includes(i), tanween: TANWEEN.test(wordText(G.words[k])), first: k === m.firstK })))) putRight(k);
+          if (G.errs[k] !== 'hint') (G.once ||= {})[k] = true; }
+        // (a word or two before it said again, right this time, on the way here)
+        if (x === st[i]) for (let j = 0; j < i; j++) if (G.errs[base + j] && st[j].state === 'ok' && saidAgain(base + j, st[j])) putRight(base + j);
+        G.stuck = null;
+        G.pos = G.tent = k + 1; G.peek = false; m.saidU = m.cut + x.at[1];
         const wk = k - m.starts[m.c];
         if (wk + 1 >= of) { m.cut += x.at[1]; m.c++; m.w0 = 0; m.lead = false; m.rec = false; } // (the aya done: the next from where it ended)
         // (the word stopped at found again: the reading goes on from it, what came before it free)
@@ -1031,7 +1071,6 @@ const Recite = (() => {
       }
       // what has been heard since the word before ended, final, that is not this word: a word left out (the
       // next one said), another, or sounds that never become it
-      const from = i > 0 && st[i - 1].at ? st[i - 1].at[1] : 0;
       const finU = Match.units(sub.slice(0, fin)).length - from, wu = Match.units(want).length;
       // (left out: the next word heard right in its place; the next marked wrong while this one is still
       // being heard says nothing of this one yet, and stopped the reader a word early)
@@ -1042,6 +1081,15 @@ const Recite = (() => {
       const next = y && y.state === 'ok' && x.state !== 'hear' && after(y) && (!m.rec || okAfter >= 2);
       const later = m.rec && (x.state === 'pre' || x.state === 'todo') && okAfter >= 2;
       const wrong = (x.state === 'err' && after(x)) || next || later || (!m.rec && finU > Math.round(wu * 1.5) + 5) || (part && after(x) && (done || settle || (y && y.state !== 'todo') || Mu.quiet() > PART_QUIET));
+      // (before stopping: is it the words before being said again?)
+      const b = back || wrong && !done && !settle ? wentBack(k, sub.slice(0, fin), since0, finU - Math.round(wu * 1.5) - 5) : null;
+      if (b === 'wait') { G.pos = G.tent = k; G.partWait = true; break; }
+      if (b) {
+        if (b.c !== m.c) toast(`رجعت إلى الآية ${ar(R.ayas[G.ayas[b.c]][1])}`);
+        m.c = b.c; m.w0 = b.wi; m.cut += b.at; m.lead = true; m.rec = false; m.saidU = m.cut;
+        G.pos = G.tent = m.starts[b.c] + b.wi; G.stuck = null;
+        continue;
+      }
       if (wrong) {
         const e = x.state === 'err' ? MU_TYPE[x.type] || (x.heard?.length > 1 ? 'wrong' : 'skip') : next ? 'skip' : 'wrong';
         if (G.errs[k] !== 'hint' && !G.errs[k]) G.errs[k] = e;
@@ -1054,7 +1102,7 @@ const Recite = (() => {
         m.w0 = Math.max(0, k - m.starts[m.c] - REC_BACK);
         m.lead = true; m.rec = true;
         m.stopAt = Date.now(); m.stopF = m.at?.length ? m.at[m.at.length - 1] : null;
-        G.tent = G.pos = k;
+        G.tent = G.pos = k; G.stuck = k; G.errU[k] = m.cut;
         buzz();
         nope(k);
         break;
@@ -1064,6 +1112,71 @@ const Recite = (() => {
       G.partWait = part; // (tick: judged once the reader has stopped there, even with nothing new read)
       break;
     }
+  }
+  // the word k, found at `at` in what was heard since the stop: said again, to put it right? At once after
+  // the stop or after a pause, or run into from the words before it, each of them said right
+  function runInto(k, sub, at, frame) {
+    if (!at) return false;
+    const m = G.mu, U = Match.units(sub), wk = k - m.starts[m.c], spans = Mu.expect(G.ayas[m.c]).spans, ph = Mu.expect(G.ayas[m.c]).ph;
+    for (let u = at[0]; u >= 0; u--) {
+      if (u > 0 && !(frame(u) - frame(u - 1) >= AGAIN_GAP)) continue;
+      const d = at[0] - u;
+      if (d <= 3) return true;
+      for (let j = 1, n = 0; j <= REC_BACK && wk - j >= 0; j++) {
+        n += Match.units(ph.slice(...spans[wk - j])).length;
+        if (Math.abs(d - n) > 4) continue;
+        const h = Match.text(U.slice(u, at[1]));
+        if (Match.words(Mu.expect(G.ayas[m.c], wk - j), h, h.length, false, { freeLead: true }).slice(0, j).every(z => z.state === 'ok')) return true;
+      }
+    }
+    return false;
+  }
+  // Strict: what doesn't fit the word k may be the reader gone back, to put a mistake right or to run into
+  // the word again: then the reading goes on from where they went back to, each word judged anew.
+  // heard: the final letters since the cut, from: the unit the word before k ended at; past: how many
+  // units over what a word is waited for. Within the aya: two words before k in a row, said right. To an
+  // aya before (BACK_AYAS): from its beginning only, and three words of it: a phrase of another aya slipped
+  // into (the like ayas) is the very mistake to stop on. Returns { c, wi, at } , 'wait' (it may be: a little
+  // longer, BACK_WAIT units at most), or null
+  const BACK_AYAS = 3, BACK_UNITS = 8, BACK_UNITS_AYA = 14, BACK_WAIT = 14;
+  function wentBack(k, heard, from, past) {
+    const m = G.mu, U = Match.units(heard), h = Match.text(U.slice(from));
+    if (U.length - from < 3) return null;
+    let wait = false;
+    for (let c = m.c; c >= Math.max(0, m.c - BACK_AYAS); c--) {
+      if (c < m.c && G.ayas[c] !== G.ayas[c + 1] - 1) break; // (not the aya before it: a review of ayas apart)
+      const same = c === m.c, cur = Mu.expect(G.ayas[c]), n = same ? k - m.starts[c] : cur.spans.length;
+      if (!n) continue;
+      const st = Match.words(cur, h, h.length, false, { freeLead: true, freeStart: same });
+      let a = st.findIndex(z => z.state === 'ok' || z.state === 'err' || z.state === 'hear');
+      if (a < 0 || a >= n || (!same && a > 0)) continue;
+      let e = a, len = 0;
+      while (e < st.length && st[e].state === 'ok') len += Match.units(cur.ph.slice(...cur.spans[e++])).length;
+      if (st[e]?.state === 'err') continue;
+      const lead = st[a].at?.[0] ?? 0;
+      if (lead > (same ? 6 : 10)) continue; // (other sounds first: not simply gone back)
+      if (e - a >= (same ? 2 : 3) && len >= (same ? BACK_UNITS : BACK_UNITS_AYA)) return { c, wi: a, at: from + lead };
+      if (e > a || st[a].state === 'hear') wait = true;
+    }
+    return wait && past < BACK_WAIT ? 'wait' : null;
+  }
+  // stopped at a word (strict) and not able to say it, or it was said right and not heard so: on to the
+  // next, by the reader's own tap. Its mark stays, a mistake like any other
+  function passWord() {
+    const g = G, k = g?.pos;
+    if (!g?.run || g.stuck == null || g.stuck !== k) return;
+    g.errs[k] ||= 'skip';
+    g.stuck = null; g.partWait = false; g.peek = false;
+    g.pos = g.tent = k + 1; g.lastAct = Date.now();
+    if (g.mu) {
+      const m = g.mu;
+      m.cut = m.saidU = Match.units(m.final).length; m.rec = false; m.lead = true;
+      m.w0 = k + 1 - m.starts[m.c];
+      if (m.w0 >= g.words[k].of) { m.c++; m.w0 = 0; }
+    }
+    haptic(8);
+    if (g.pos >= g.words.length) { paint(); return g.chain ? chain() : finish(); }
+    follow(); paint(); paintBar(); keep(true);
   }
   // the word not taken, shown so: a red shake on it (strict), over its mark
   function nope(k) {
@@ -1112,17 +1225,18 @@ const Recite = (() => {
       if (all) { i = s; break; }
     }
     const k0 = G.pos;
-    while (i < t.length && G.pos < G.words.length && fit(t[i], G.words[G.pos].nt) >= OK) { G.pos++; i++; }
-    if (G.pos > k0) G.peek = false;
+    while (i < t.length && G.pos < G.words.length && fit(t[i], G.words[G.pos].nt) >= OK) { putRight(G.pos); G.pos++; i++; }
+    if (G.pos > k0) { G.peek = false; G.stuck = null; }
     if (i < t.length && G.pos < G.words.length) {
       const k = G.pos, skip = G.pos + 1 < G.words.length && fit(t[i], G.words[G.pos + 1].nt) >= OK;
       if (!G.errs[k]) G.errs[k] = skip ? 'skip' : 'wrong';
+      delete G.fixed[k]; G.stuck = k;
       buzz();
     }
     G.miss = 0;
     if (G.pos >= G.words.length) return finish();
     follow();
-    paint();
+    paint(); paintBar();
   }
   function muFollow(done) {
     const m = G.mu, U = Match.units(m.final + m.tent);
@@ -1155,12 +1269,9 @@ const Recite = (() => {
       const cu = Match.units(cur.ph).length, su = Match.units(sub).length;
       if (m.late && su <= cu * 1.5 + 45) m.late = false;
       if (m.late) { const cc = Match.charAt(sub, Math.round(cu * 1.25) + 10); sub = sub.slice(0, cc); fin = Math.min(fin, cc); last = false; }
-      // (each natural madd of the aya as last heard: this reader's own length, taken in as it ends)
-      if (m.tjAt !== ai + ':' + m.w0) { m.tjAt = ai + ':' + m.w0; m.tjSeen = {}; m.letSeen = {}; }
-      const seen = m.tjSeen, lets = m.letSeen, gones = m.goneSeen = {};
-      const st = Match.words(ex, sub, fin, last, { fast: fast(), freeLead: m.lead, conf: m.conf.slice(c0, c0 + sub.length), alts: m.alts.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length), tajweed: { ...tjRules(), pace: pace(), seen: (k, hl, d) => { if (k < cu && !fast()) seen[k] = [hl, d]; }, ...goneRules(gones, m.goneAt ||= [], cu) }, letters: { ...letRules(), heard: (pk, k) => { if (k < cu) lets[k] = pk; } } });
-      // (a madd not heard a second time: the first, in an aya before, marked too)
-      goneMark(gones, m.goneAt, (gk, got, want) => { if (!G.errs[gk]) { G.errs[gk] = 'madd'; G.heard[gk] ||= { got, want }; } });
+      if (m.letAt !== ai + ':' + m.w0) { m.letAt = ai + ':' + m.w0; m.letSeen = {}; }
+      const lets = m.letSeen;
+      const st = Match.words(ex, sub, fin, last, { fast: fast(), freeLead: m.lead, conf: m.conf.slice(c0, c0 + sub.length), alts: m.alts.slice(c0, c0 + sub.length), at: m.at?.slice(c0, c0 + sub.length), letters: { ...letRules(), heard: (pk, k) => { if (k < cu) lets[k] = pk; } } });
       // (a letter said as its like a second time: the first, in an aya before, marked too)
       for (const [pk, ks] of Object.entries(m.letPairs || {})) if (Array.isArray(ks) && ks.length && Object.values(lets).includes(pk) && letTimes(pk) >= letNeed(pk)) {
         for (const gk of ks) if (!G.errs[gk]) { G.errs[gk] = Match.pairType(pk); G.heard[gk] ||= { got: pk[1], want: pk[0] }; }
@@ -1196,10 +1307,9 @@ const Recite = (() => {
         if (!done && muFar(st.slice(0, n0), all, c0, past, end)) return;
         break;
       }
-      paceAdd(m.tjSeen); m.tjAt = null;
+      m.letAt = null;
       // (not an aya passed over this time, its words said right before: these frames are not its own)
       if (m.at && !cur.spans.some((_, i) => m.passed?.[m.starts[m.c] + m.w0 + i])) recheck(G, G.ayas[m.c], m.starts[m.c] + m.w0, m.at[c0], m.at[c0 + Match.charAt(sub, st[n0].at[0])]);
-      goneAdd(gones, m.goneAt, ex, st, cur, n0, wi => m.starts[m.c] + m.w0 + wi);
       // (each one, at its word in the session)
       for (const [k, pk] of Object.entries(m.letSeen || {})) {
         const wi = ex._w ? ex._w.findIndex(([a, b]) => +k >= a && +k < b) : -1;
@@ -1266,6 +1376,8 @@ const Recite = (() => {
       } else {
         // (gone back to read the stretch again: an aya of it marked said after its next is read anew)
         for (let k = m.starts[Math.max(0, j - 1)]; k < was; k++) if (G.errs[k] === 'order' && !G.heard[k]) delete G.errs[k];
+        // (marks made by the words gone back to, taken for the aya being said: not the reader's)
+        { const u = Match.units(now.slice(0, ci)).length; for (const k in G.errs) if (+k >= m.starts[c] && G.errs[k] !== 'hint' && (G.errU[k] ?? 0) > u + 2) { delete G.errs[k]; delete G.heard[k]; } }
         if (j !== c) toast(`رجعت إلى الآية ${ar(R.ayas[G.ayas[j]][1])}`);
         // (read anew from there: an aya of the stretch left out this time is left out, said before or not)
         if (G.once) for (const k in G.once) if (+k >= to) delete G.once[k];
@@ -1361,7 +1473,7 @@ const Recite = (() => {
       // of its neighbours down with it
       if (!g.mu?.shaky?.[ai] && g.errs[k0 - 1] !== 'skip') { // (nor after words left out)
         const strong = [];
-        for (let i = 1; i < n - 1; i++) if (!g.errs[k0 + i] && any[i] != null) { const d = (sc[0] - any[i]) / Math.max(1, Match.units(w[i]).length); if (d < -STRONG_BY) strong.push([d, i]); }
+        for (let i = 1; i < n - 1; i++) if (!g.errs[k0 + i] && !g.fixed[k0 + i] && any[i] != null) { const d = (sc[0] - any[i]) / Math.max(1, Match.units(w[i]).length); if (d < -STRONG_BY) strong.push([d, i]); }
         for (const [, i] of strong.sort((a, b) => a[0] - b[0])) {
           if (g.errs[k0 + i - 1] || g.errs[k0 + i + 1]) continue;
           g.errs[k0 + i] = 'wrong'; g.heard[k0 + i] = { got: '', want: w[i] }; changed++; added = true;
@@ -1413,16 +1525,14 @@ const Recite = (() => {
     const heard = all ? m.final + m.tent : m.final;
     const c0 = Match.charAt(heard, m.cut), sub = heard.slice(c0), conf = m.conf.slice(c0, c0 + sub.length), alts = m.alts.slice(c0, c0 + sub.length), at = m.at?.slice(c0, c0 + sub.length);
     const cur = Mu.expect(G.ayas[m.c], m.w0);
-    const gones = {}, tajweed = { ...tjRules(), ...goneRules(gones, m.goneAt ||= [], Match.units(cur.ph).length) };
     const letters = letRules();
-    const st = Match.words(cur, sub, sub.length, false, { fast: fast(), freeLead: m.lead, conf, alts, at, tajweed, letters });
+    const st = Match.words(cur, sub, sub.length, false, { fast: fast(), freeLead: m.lead, conf, alts, at, letters });
     const t = st.findLastIndex(x => x.state !== 'todo');
     if (t < 0) return;
     const part = { ph: cur.ph.slice(0, cur.spans[t][1]), spans: cur.spans.slice(0, t + 1), wasl: cur.wasl.filter(k => k <= t) };
     if (cur.tj) part.tj = cur.tj.filter(c => c < part.ph.length);
-    const fin = Match.words(part, sub, sub.length, true, { fast: fast(), freeLead: m.lead, conf, alts, at, tajweed, letters });
+    const fin = Match.words(part, sub, sub.length, true, { fast: fast(), freeLead: m.lead, conf, alts, at, letters });
     muApply(fin.concat(st.slice(t + 1)), false, cur);
-    goneMark(gones, m.goneAt, (gk, got, want) => { if (!G.errs[gk]) { G.errs[gk] = 'madd'; G.heard[gk] ||= { got, want }; } });
   }
 
   // the words of the aya being said, from w0 (cur: how they should sound):
@@ -1450,9 +1560,10 @@ const Recite = (() => {
         pos = tent = k + 1;
         if (e) {
           if (G.errs[k] !== e && G.errs[k] !== 'hint') { G.errs[k] = e; fresh = true; }
+          if (x.at) G.errU[k] = m.cut + x.at[1];
           if (cur?.spans[i]) G.heard[k] = { got: x.heard || '', want: cur.ph.slice(...cur.spans[i]) };
           if (e === 'skip') skips.push([k, 'skip']);
-        } else { if (G.errs[k] && G.errs[k] !== 'hint') delete G.errs[k]; if (x.state === 'ok') (G.once ||= {})[k] = true; }
+        } else { if (x.state === 'ok' && G.errs[k] && saidAgain(k, x)) putRight(k); else if (G.errs[k] && G.errs[k] !== 'hint') delete G.errs[k]; if (x.state === 'ok') (G.once ||= {})[k] = true; }
       } else if (x.state === 'hear') tent = k + 1;
     });
     if (pos > G.pos) G.peek = false;
@@ -1485,7 +1596,7 @@ const Recite = (() => {
     const f0 = Math.max(0, fr(u0) - VER_PAD), f1 = fr(Math.max(u0, u1 - 1)) + 8 + VER_PAD;
     const w = [];
     for (let j = L; j <= R; j++) w.push(cur.ph.slice(...cur.spans[j]));
-    const q = i - L, len = Match.units(w[q]).length, heard = { got: x.heard || '', want: w[q] };
+    const q = i - L, len = Match.units(w[q]).length, heard = { got: x.heard || '', want: w[q] }, endU = m.cut + x.at[1];
     if (f0 == null || f1 == null || isNaN(f0) || isNaN(f1)) return e;
     v = V[k] = { sig };
     Mu.score(f0, f1, [w, [...w.slice(0, q), null, ...w.slice(q + 1)]]).then(sc => {
@@ -1493,7 +1604,7 @@ const Recite = (() => {
       v.r = !!sc && sc[0] != null && sc[1] != null && (sc[0] - sc[1]) / Math.max(1, len) >= -ANY_BY;
       if (G !== g || !g.ver || g.ver[k] !== v) return;
       if (!v.r && k < g.pos && g.errs[k] !== e && g.errs[k] !== 'hint') {
-        g.errs[k] = e; g.heard[k] = heard;
+        g.errs[k] = e; g.heard[k] = heard; g.errU[k] = endU; delete g.fixed[k];
         if (!g.done) chime();
         if (e === 'skip') warnSkipped([[k, 'skip']]);
       }
@@ -1672,7 +1783,8 @@ const Recite = (() => {
     }
     G.miss = 0;
     let marked = false;
-    for (const [k, e] of r.marks) if (!G.errs[k]) { G.errs[k] = e; marked = true; }
+    { const bad = new Set(r.marks.map(x => x[0])); for (let k = G.pos; k < r.end; k++) if (!bad.has(k)) putRight(k); } // (said again, right)
+    for (const [k, e] of r.marks) if (!G.errs[k]) { G.errs[k] = e; delete G.fixed[k]; marked = true; }
     warnSkipped(r.marks);
     if (marked) chime();
     if (r.end > G.pos || r.end < G.pos) { G.pos = r.end; G.peek = false; }
@@ -1937,7 +2049,7 @@ const Recite = (() => {
   // how far the reading went from where it was found (it may have gone on into the next ayas while
   // the search made sure): { n words said, errs: [[i, type, got, want]] } in the session's words from there
   function reached(r, h, conf, alts) {
-    const errs = [], s0 = R.ayas[r.ai][0], gone = [];
+    const errs = [], s0 = R.ayas[r.ai][0];
     let n = 0, cut = r.cut || 0, a = r.ai, w0 = r.w, at = cut; // (what was heard before it: a false start, left out)
     try {
       // aya by aya, as a session follows a reading (muFollow): the aya and the two after it lined up
@@ -1950,12 +2062,9 @@ const Recite = (() => {
         const c0 = Match.charAt(h, cut), cu = Match.units(cur.ph).length;
         let sub = h.slice(c0);
         if (Match.units(sub).length > cu * 1.5 + 45) sub = sub.slice(0, Match.charAt(sub, Math.round(cu * 1.25) + 10));
-        const gs = {};
-        const st = Match.words(ex, sub, sub.length, false, { fast: fast(), freeLead: !guard, conf: conf.slice(c0, c0 + sub.length), alts: alts.slice(c0, c0 + sub.length), tajweed: { ...tjRules(), ...goneRules(gs, gone, cu) }, letters: letRules() });
+        const st = Match.words(ex, sub, sub.length, false, { fast: fast(), freeLead: !guard, conf: conf.slice(c0, c0 + sub.length), alts: alts.slice(c0, c0 + sub.length), letters: letRules() });
         const n0 = cur.spans.length, begun = more.length && st.slice(n0, n0 + 2).some(x => x.state === 'ok' || x.state === 'err');
         const upto = begun ? n0 : st.slice(0, n0).findLastIndex(x => x.state === 'ok' || x.state === 'err') + 1;
-        goneMark(gs, gone, (k, got, want) => { if (!errs.some(x => x[0] === k)) errs.push([k, 'madd', got, want]); });
-        goneAdd(gs, gone, ex, st, cur, upto, wi => n + wi);
         for (let i = 0; i < upto; i++) if (st[i].state === 'err') {
           const e = MU_TYPE[st[i].type] || (st[i].heard?.length > 1 ? 'wrong' : 'skip'), row = [n + i, e, st[i].heard || '', cur.ph.slice(...cur.spans[i])];
           // (left out or another: asked of what the model heard there once the session has the reading
@@ -1977,7 +2086,7 @@ const Recite = (() => {
         cut += st[n0].at[0]; a++; w0 = 0; at = cut;
       }
     } catch { /* what was reached so far */ }
-    return { n, errs, at, gone };
+    return { n, errs, at };
   }
   function found(ai, w = 0, said = { n: 0, errs: [] }) {
     const p = R.ayas[ai][2], turn = p !== S.page;
@@ -2129,7 +2238,7 @@ const Recite = (() => {
         const e = G.gone.has(k) ? null : G.errs[k];
         const cur = Math.max(G.pos, G.tent);
         if (k === G.leadAt) el.classList.add('rc-here');
-        if (k < G.pos) el.classList.add(e ? 'rc-' + e : 'rc-done');
+        if (k < G.pos) el.classList.add(...(e ? ['rc-' + e] : G.fixed[k] ? ['rc-done', 'rc-fixed'] : ['rc-done']));
         else if (k < cur) el.classList.add('rc-done'); // heard, the phrase not yet finished
         else if (G.done) return;
         else if (k === cur) { el.classList.add('rc-now'); if (G.hide) el.classList.add(G.peek ? 'rc-peek' : 'rc-hid'); if (bl && !G.peek) el.classList.add('rc-blind'); }
@@ -2141,7 +2250,10 @@ const Recite = (() => {
   function paintBar() {
     if (!G) return;
     const w = G.words[Math.min(G.pos, G.words.length - 1)];
-    const n = mistakes().length;
+    const n = mistakes().length, nf = fixedWords().length, put = nf ? ` · صُحّحت ${ar(nf)}` : '';
+    // (stopped at a word: said again, or passed over by a tap)
+    const stuck = !!G.run && !G.manual && !G.done && G.stuck != null && G.stuck === G.pos;
+    $('#recPass').hidden = !stuck;
     $('#recBar').classList.toggle('manual', !!G.manual);
     $('#recHide').hidden = !!G.manual || !!G.test;
     $('#recMute').classList.toggle('on', !!G.manual);
@@ -2151,12 +2263,12 @@ const Recite = (() => {
       : !G.run ? (G.pos ? 'متوقف مؤقتًا' : 'اضغط وابدأ القراءة')
       : G.busy ? 'يتعرّف على ما قرأت…' : G.voice ? 'يستمع…' : G.peek ? 'هذه الكلمة التالية' : 'اقرأ، أنا أستمع';
     const bl = blind();
-    $('#recSub').textContent = bl ? (G.test ? `اختبار · ${ayaCount(G.ayas.length)}${n ? ' · ' + errs(n) : ''}` : n ? errs(n) : 'تسميع أعمى') : `${ayaLabel(w.ai)}${n ? ' · ' + errs(n) : ''}`;
+    $('#recSub').textContent = bl ? (G.test ? `اختبار · ${ayaCount(G.ayas.length)}${n ? ' · ' + errs(n) : ''}${put}` : n ? errs(n) + put : nf ? put.slice(3) : 'تسميع أعمى') : `${ayaLabel(w.ai)}${n ? ' · ' + errs(n) : ''}${put}`;
     // (on the server: the time left today, always in sight)
     // (on the server: a green dot while connected, and the time left today, always in sight)
     // (in a small label of its own over the bar: the bar has no room for it on a phone)
     const on = !G.manual && SRV(), q = on && Mu.quota(), sv = $('#recSrv');
-    sv.hidden = !on;
+    sv.hidden = !on || stuck;
     if (on) {
       sv.className = 'rec-srv' + (q && q.left < 600 ? ' low' : '') + (Mu.onServer() ? '' : ' off');
       sv.innerHTML = `<i class="rec-dot"></i>${Mu.onServer() ? 'متصل بالخادم' : 'يتصل…'}${q ? ` · <b>${q.left <= 0 ? 'انتهت ساعتاك اليوم' : `بقي ${hm(q.left)} من ساعتين`}</b>` : ''}`;
@@ -2197,12 +2309,12 @@ const Recite = (() => {
   }
 
   function paintDone() {
-    const said = G.words.slice(0, G.pos), list = mistakes();
+    const said = G.words.slice(0, G.pos), list = mistakes(), put = fixedWords();
     const first = G.words[0].ai, last = said[said.length - 1].ai;
     const sura = suraName(R.ayas[G.words[G.words.length - 1].ai][0]);
     const score = G.test && said.length ? Math.max(0, Math.round((1 - list.length / said.length) * 100)) : null;
-    $('#rdTitle').textContent = score != null ? `نتيجتك ${ar(score)}٪ — ${score >= 95 ? 'ممتاز، ما شاء الله' : score >= 85 ? 'جيد جدًا' : score >= 70 ? 'جيد، راجعه' : 'يحتاج مراجعة'}` : G.next != null ? (list.length ? `تمّت سورة ${sura}` : `تمّت سورة ${sura}، بلا أخطاء`)
-      : list.length ? 'انتهت الجلسة' : 'ما شاء الله، بلا أخطاء';
+    $('#rdTitle').textContent = score != null ? `نتيجتك ${ar(score)}٪ — ${score >= 95 ? 'ممتاز، ما شاء الله' : score >= 85 ? 'جيد جدًا' : score >= 70 ? 'جيد، راجعه' : 'يحتاج مراجعة'}` : G.next != null ? (list.length ? `تمّت سورة ${sura}` : put.length ? `تمّت سورة ${sura}، وصحّحت أخطاءك` : `تمّت سورة ${sura}، بلا أخطاء`)
+      : list.length ? 'انتهت الجلسة' : put.length ? 'ما شاء الله، صحّحت أخطاءك كلها' : 'ما شاء الله، بلا أخطاء';
     $('#rdRange').textContent = G.kind ? `${G.kind === 'new' ? 'حفظ جديد' : 'مراجعة'} · ${ayaLabel(first)}${said.length > 1 ? ` – ${ar(R.ayas[said[said.length - 1].ai][1])}` : ''}` : G.test ? `اختبار · ${ayaLabel(first)}` : G.review ? `مراجعة مواضع الضعف · ${ayaCount(new Set(said.map(w => w.ai)).size)}`
       : first === last ? ayaLabel(first) : `${ayaLabel(first)} – ${ar(R.ayas[last][1])}`;
     $('#rdRight').textContent = ar(said.length - liveErrs().length);
@@ -2215,10 +2327,10 @@ const Recite = (() => {
         : `<span class="t" style="font-family:${R.font}">${esc(wordText(w))}</span><span class="s">${ayaLabel(w.ai)} · ${G.manual && e === 'wrong' ? 'أخطأت فيها' : TYPES[e]}</span>`;
       return `<div class="row rc-row${gone ? ' gone' : ''}"><span class="rc-mk rc-${e || 'skip'}"></span><span class="main">${t}</span>
         <button class="rc-not" data-rd-gone="${k}"${aya != null ? ` data-rd-n="${w.of}"` : ''}>${gone ? 'تراجع' : 'لم أخطئ'}</button></div>`;
-    }).join('');
+    }).join('') + put.map(k => `<div class="row rc-row"><span class="rc-mk rc-fixed"></span><span class="main"><span class="t" style="font-family:${R.font}">${esc(wordText(G.words[k]))}</span><span class="s">${ayaLabel(G.words[k].ai)} · صحّحتها أثناء القراءة</span></span></div>`).join('');
     $('#rdList').innerHTML = rows;
     $('#rdList').hidden = !rows;
-    $('#rdNote').innerHTML = rows ? 'تُحفظ في سجل أخطائك عند الإغلاق · <button data-rd-log>عرض السجل</button>' : '';
+    $('#rdNote').innerHTML = rows ? (list.length ? `تُحفظ في سجل أخطائك عند الإغلاق${put.length ? '، إلا ما صحّحته' : ''}` : put.length ? 'ما صحّحته لا يُحفظ في سجل أخطائك' : '') + ' · <button data-rd-log>عرض السجل</button>' : '';
     // the surah done: on to the next first; the ayas got wrong after it
     $('#rdNext').hidden = G.next == null;
     if (G.next != null) $('#rdNext').textContent = `تابع: سورة ${suraName(R.ayas[G.next][0])}`;
@@ -2580,8 +2692,7 @@ const Recite = (() => {
     return hz?.rv?.left[0] ?? hz?.L?.a ?? pageInfo(S.page).first;
   }
 
-  // (tajweed: one setting before madd and ghunna were apart; turned off, both start off)
-  const SET_ON = { manual: false, sound: true, strict: true, tjMadd: store.get('recite.tajweed', true), tjGhunna: store.get('recite.tajweed', true), tjOver: true, lHeavy: true, lNear: true }; // settings on unless turned off
+  const SET_ON = { manual: false, sound: true, strict: true, lHeavy: true, lNear: true }; // settings on unless turned off
   // how often the words are read (Mu.rate): the same mistakes caught either way
   const RATE_NOTE = {
     auto: 'كل ربع ثانية إن أطاق جهازك، وأقل على الأجهزة البطيئة كي لا تسخن',
@@ -2589,41 +2700,11 @@ const Recite = (() => {
     save: 'مرة كل ثانية ونصف · أخف على البطارية، والأخطاء تُكشف كما هي، وتظهر الكلمات متأخرة قليلًا',
   };
   const setting = id => !!store.get('recite.' + id, SET_ON[id] ?? false);
-  // the tajweed rules checked while reciting (match.js)
-  // (a fast reading, hadr: no tajweed checked, nor letters told from their like; match.js opt.fast)
+  // (tajweed, a madd's length and a ghunna's, is not checked: match.js can, opt.tajweed, and isn't asked to)
+  // (a fast reading, hadr: no letters told from their like; match.js opt.fast)
   // (the session's own to its end, the last aya judged at «إنهاء» too; and an aya found by the header
   // mic after one, read at that one's pace)
   const fast = () => false; // (the fast mode, removed: every reading checked in full)
-  const tjRules = () => fast() || light() ? { madd: false, ghunna: false, munfasil: false, over: false, pace: pace() }
-    : { madd: setting('tjMadd'), ghunna: setting('tjGhunna'), munfasil: setting('tjMunfasil'), over: setting('tjOver'), pace: pace() };
-  // how this reader holds a natural madd, from their own readings (match.js: rules.pace), in
-  // the model's letters and in time: how often each length in letters was heard (0 to 8, older
-  // readings counting less and less), and from it the length in the middle (u), how often heard
-  // as nothing (z), how many (n); and how long it is held (the last PACE_T, in frames of 40 ms):
-  // the middle (t), how many (tn). A madd is then judged against this reader's own natural one
-  let paceNow = null;
-  const PACE_T = 200;
-  const mid = a => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
-  function pace() {
-    if (paceNow) return paceNow;
-    const h = store.get('mu.pace', null) || [], n = h.reduce((a, b) => a + b, 0), m = n - (h[0] || 0), ts = store.get('mu.paceT', null) || [];
-    let u = 2;
-    for (let l = 1, c = 0; l < h.length; l++) if ((c += h[l]) >= m / 2) { u = l; break; }
-    return paceNow = { u: m > 0 ? u : 2, z: n ? (h[0] || 0) / n : 0, n, t: ts.length ? mid(ts) : 0, tn: ts.length };
-  }
-  function paceAdd(seen) {
-    const ls = Object.values(seen || {});
-    if (!ls.length) return;
-    const h = store.get('mu.pace', null) || Array(9).fill(0), ts = store.get('mu.paceT', null) || [];
-    for (const [l, d] of ls) {
-      for (let i = 0; i < h.length; i++) h[i] *= 0.997;
-      h[Math.min(8, l)] += 1;
-      if (l > 0 && d > 0) ts.push(d);
-    }
-    store.set('mu.pace', h.map(x => +x.toFixed(3)));
-    store.set('mu.paceT', ts.slice(-PACE_T));
-    paceNow = null;
-  }
   // letters told apart from their like (match.js: opt.letters)
   // (a letter said as its like, not heard all but surely: marked once this reader says it so
   // LET_OFTEN times in the session, the aya being said with the ones before; letters near in
@@ -2633,26 +2714,6 @@ const Recite = (() => {
     const m = G?.mu, now = m?.letSeen ? Object.values(m.letSeen).filter(x => x === pk).length : 0;
     const before = m?.letPairs?.[pk];
     return (Array.isArray(before) ? before.length : 0) + now;
-  };
-  // a madd not heard at all (a fatha where an alif should be: match.js rules.gone), marked once this
-  // reader is heard so MADD_OFTEN times, here or in the ayas before (at: those, each { k, got, want }
-  // at its word); now: the ones in the aya being matched (its first cu units), by unit
-  const MADD_OFTEN = 2;
-  const goneRules = (now, at, cu) => ({
-    gone: k => { if (k < cu) now[k] = 1; },
-    goneOften: k => at.length + Object.keys(now).length + (now[k] ? 0 : 1) >= MADD_OFTEN,
-  });
-  // (once often: those before, each marked by mark(k, got, want))
-  const goneMark = (now, at, mark) => {
-    if (!Object.keys(now).length || at.length + Object.keys(now).length < MADD_OFTEN) return;
-    for (const x of at) mark(x.k, x.got, x.want);
-  };
-  // the aya done: its ones kept, at their words (key(wi): a word of cur, as the caller counts words)
-  const goneAdd = (now, at, ex, st, cur, n0, key) => {
-    for (const k of Object.keys(now)) {
-      const wi = ex._w ? ex._w.findIndex(([a, b]) => +k >= a && +k < b) : -1;
-      if (wi >= 0 && wi < n0 && !at.some(x => x.k === key(wi))) at.push({ k: key(wi), got: st[wi]?.heard || '', want: cur.ph.slice(...cur.spans[wi]) });
-    }
   };
   const letNeed = pk => Match.pairType(pk) === 'near' ? 3 : LET_OFTEN;
   const letRules = () => ({ heavy: setting('lHeavy') && !fast() && !light(), near: setting('lNear') && !fast() && !light(), often: (pk, need = LET_OFTEN) => letTimes(pk) + (Object.values(G?.mu?.letSeen || {}).includes(pk) ? 0 : 1) >= need });
@@ -3064,7 +3125,7 @@ const Recite = (() => {
     h += `<div class="group tq-links">
       <button class="row" data-rc-view="log">${ICONS.clock}<span class="main"><span class="t">السجل</span><span class="s">جلساتك وأخطاء كل جلسة</span></span>${ICONS.go}</button>
       <button class="row" data-rc-view="suras"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg><span class="main"><span class="t">سوري</span><span class="s">ما حفظته من كل سورة، وتعديله</span></span>${ICONS.go}</button>
-      <button class="row" data-rc-view="set">${ICONS.gear}<span class="main"><span class="t">إعدادات التسميع</span><span class="s">النموذج، والتنبيه، وإخفاء الكلمات، والتجويد</span></span>${ICONS.go}</button>
+      <button class="row" data-rc-view="set">${ICONS.gear}<span class="main"><span class="t">إعدادات التسميع</span><span class="s">النموذج، والتنبيه، وإخفاء الكلمات، والحروف</span></span>${ICONS.go}</button>
     </div>`;
     if (typeof Sync !== 'undefined') h += `<p class="tq-sync">${Sync.signedIn() ? '☁︎ تقدّمك في التسميع يُزامَن مع أجهزتك' : 'تقدّمك على هذا الجهاز وحده · <button data-xs="sync">فعّل المزامنة</button>'}</p>`;
     return h + '</div>';
@@ -3368,18 +3429,12 @@ const Recite = (() => {
       const byMic = () => MU() && !setting('manual'); // (what the microphone's reading is judged by: not shown without it)
       return `<div class="group">
         ${toggle('manual', 'بلا ميكروفون', 'تختبر نفسك بنفسك: الآيات مخفية، تقرأ الآية من حفظك ثم تُظهرها وتلمس ما أخطأت فيه. بلا نموذج ولا ميكروفون')}
-        ${setting('manual') ? '' : toggle('strict', 'كلمة بكلمة', 'تُتابَع الكلمة التي أنت عندها وحدها: إن تجاوزتها أو قرأتها بغير وجهها سمعت تنبيهًا ولم تتقدّم حتى تقرأها صحيحة. لا قفز بين الكلمات ولا الآيات')}
+        ${setting('manual') ? '' : toggle('strict', 'كلمة بكلمة', 'تُتابَع الكلمة التي أنت عندها وحدها: إن تجاوزتها أو قرأتها بغير وجهها سمعت تنبيهًا ولم تتقدّم حتى تقرأها صحيحة (فتُعدّ مصحّحة ولا تُحفظ) أو تلمس «تجاوزها». ولك أن ترجع كلمات أو آيات فتعيدها')}
         ${setting('manual') ? '' : toggle('hide', 'ابدأ والكلمات مخفية', 'تظهر كل كلمة حين تقرؤها')}
         ${toggle('sound', 'صوت واهتزاز عند الخطأ', 'نغمة خفيفة واهتزاز حين تُعلَّم كلمة')}
         ${toggle('blind', 'تسميع أعمى', 'مع الإخفاء: لا أثر لما بعدك، فلا عدد للكلمات ولا أرقام للآيات')}
         ${toggle('weak', 'مواضع الضعف في المصحف', 'خط منقّط خفيف تحت كلمات أخطأت فيها')}
-        ${byMic() ? `<div class="group-label">التجويد</div>
-        ${toggle('tjMadd', 'المدّ', 'يُعلَّم المدّ الطبيعي إن قُصِر، والمتصل واللازم إن لم يُمَدّا')}
-        ${setting('tjMadd') ? toggle('tjMunfasil', 'المدّ المنفصل أربع حركات', 'قراءة الشاطبية؛ إن تركتها مطفأة فالقصر جائز') : ''}
-        ${toggle('tjOver', 'المدّ الزائد', 'يُعلَّم المدّ الطبيعي إن زِيد فيه كثيرًا، والحرف القصير إن مُدّ')}
-        ${setting('tjMadd') || setting('tjOver') ? `<p class="note">يُقاس المدّ على قدر مدّك أنت، من قراءتك: ${pace().tn >= 30 ? `مدّك الطبيعي نحو ${ar((pace().t * 0.04).toFixed(2).replace('.', '٫'))} ثانية` : `يُقاس في أول قراءاتك (${ar(pace().tn)} من ${ar(30)})`}</p>` : ''}
-        ${toggle('tjGhunna', 'الغنّة والإدغام', 'الإدغام والإخفاء والإقلاب والنون والميم المشددتان بغنّتها، والإدغام بلا غنّة')}
-        <div class="group-label">الحروف</div>
+        ${byMic() ? `<div class="group-label">الحروف</div>
         ${toggle('lHeavy', 'التفخيم والترقيق', 'س/ص، ت/ط، د/ض، ذ/ظ، ز/ظ، ق/ك: إن قُرئ أحدهما مكان الآخر')}
         ${toggle('lNear', 'الحروف المتقاربة', 'م/ن، ح/هـ، ع/ء، ذ/ز، ث/س: إن قُرئ أحدهما مكان الآخر')}` : ''}
         <div class="row rc-goal"><span class="main"><span class="t">هدف يومي</span><span class="s">عدد الآيات التي تسمّعها كل يوم</span></span>
@@ -3439,7 +3494,7 @@ const Recite = (() => {
     // (on how many of the processor's cores it runs: one only where the browser doesn't allow more)
     const inf = Mu.info();
     if (!testing && inf?.ep === 'wasm') s.textContent += inf.threads > 1 ? ` · يعمل على ${ar(inf.threads)} أنوية` : ' · يعمل على نواة واحدة (لا يسمح المتصفح بأكثر)';
-    if (!testing && store.get('recite.light', false)) s.textContent += ' · وضع خفيف: الهاتف يتأخر عن القراءة، فلا يُفحص المدّ والغنّة حتى يلحق بها';
+    if (!testing && store.get('recite.light', false)) s.textContent += ' · وضع خفيف: الهاتف يتأخر عن القراءة، فلا تُفحص الحروف المتقاربة حتى يلحق بها';
     b.innerHTML = `<button class="rc-not" data-rc-model="probe"${testing ? ' disabled' : ''}>${bench ? 'اختبر من جديد' : 'اختبر جهازك'}</button>`;
     const diag = $('#rcDiag');
     if (diag) diag.hidden = !Mu.ready();
@@ -3771,6 +3826,7 @@ const Recite = (() => {
     store.set('recite.hide', G.hide);
     paint(); paintBar();
   };
+  $('#recPass').onclick = passWord;
   $('#recStop').onclick = () => { if (!G) return; if (G.pos) finish(); else cancel(); };
   // the microphone put away, or taken up again
   $('#recMute').onclick = () => muteMic();

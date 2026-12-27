@@ -1457,6 +1457,8 @@ body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it
   content: ""; position: absolute; left: 4%; right: 4%; bottom: .1em;
   border-bottom: .08em solid var(--c-marks);
 }
+/* a mistake put right in the same reading: said, with a soft green line (this session only) */
+.w.rc-fixed::after { content: ""; position: absolute; left: 4%; right: 4%; bottom: .1em; border-bottom: .08em solid color-mix(in srgb, var(--ok) 60%, transparent); }
 .w.rc-skip { color: var(--muted); }
 .w.rc-skip::after { border-bottom-style: dashed; }
 .w.rc-hint::after { border-bottom: .11em dotted var(--c-marks); }
@@ -1508,7 +1510,12 @@ body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it
 .rec-srv { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap;
   display: flex; align-items: center; gap: 2px; padding: 3px 11px 3px 9px; border-radius: 999px; font-size: 12.5px; line-height: 1.5;
   background: var(--surface); color: var(--muted); border: .5px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
-.rec-srv[hidden] { display: none; }
+.rec-srv[hidden], .rec-pass[hidden] { display: none; }
+/* «كلمة بكلمة», stopped at a word: say it again, or a tap passes it over */
+.rec-pass { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 6px; padding-inline-start: 16px; border-radius: 999px; font-size: 14px;
+  background: var(--surface); color: var(--muted); border: .5px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.rec-pass b { font-weight: 600; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 5px 14px; }
 .rec-srv b { font-weight: 600; color: var(--ink); margin-inline-start: 3px; font-variant-numeric: tabular-nums; }
 .rec-srv.low b { color: var(--danger); }
 /* connected to the server: a small green dot, pulsing gently; amber while connecting */
@@ -1580,6 +1587,7 @@ body.rc-blind .ln .hl { display: none; } /* the aya's band would show how far it
 .rc-mk { flex: none; width: 16px; border-bottom: 2.5px solid var(--c-marks); }
 .rc-mk.rc-haraka { border-bottom-style: double; border-bottom-width: 4px; }
 .rc-mk.rc-skip { border-bottom-style: dashed; }
+.rc-mk.rc-fixed { border-bottom-color: var(--ok); }
 .rc-mk.rc-hint { border-bottom-style: dotted; border-bottom-width: 3px; }
 .rc-mk.rc-madd, .rc-mk.rc-ghunna, .rc-mk.rc-maddlong, .rc-mk.rc-maddnone { border-bottom-width: 1.5px; box-shadow: 0 3px 0 -1px var(--c-marks); }
 .rc-mk.rc-heavy, .rc-mk.rc-near { width: 10px; }

@@ -46,3 +46,12 @@ test('«كلمة بكلمة»: a short word heard in part is not the word (whole
   assert.ok(Match.whole('ءَلحَمدُ', 'لحَمدُ', { wasl: true }), 'hamzat al-wasl, said joined');
   assert.ok(!Match.whole('ءَلحَمدُ', 'لحَمدُ'));
 });
+
+test('another word sharing a few of its letters is not the word', () => {
+  for (const [ai, k, said] of [[176, 18, 'يَستَخفُۥۥنَ'], [1608, 7, 'ءُدڇخُلُۥۥۥۥ']]) {
+    const e = entry(ai), w = e.spans.map(s => e.ph.slice(...s));
+    w[k] = said;
+    const heard = w.join(''), st = Match.words(e, heard, heard.length, true);
+    assert.equal(st[k].state, 'err', `aya ${ai}`);
+  }
+});
