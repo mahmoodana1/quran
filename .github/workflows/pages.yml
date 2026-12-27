@@ -23,7 +23,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Minify
-        run: npx --yes esbuild@0.25.10 *.js app.css desk.css --minify --charset=utf8 --target=es2022 --outdir=. --allow-overwrite --log-level=warning
+        # (each script ends with its version, so that a phone never keeps two versions' files together: sw.js, fetchNew)
+        run: |
+          V=$(grep -o "quran-v[0-9]*" sw.js | head -1)
+          npx --yes esbuild@0.25.10 *.js app.css desk.css --minify --charset=utf8 --target=es2022 --outdir=. --allow-overwrite --log-level=warning --footer:js="/*$V*/"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

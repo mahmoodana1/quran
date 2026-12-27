@@ -764,7 +764,7 @@ function clearNow() {
   }
   // (being recited: not the whole aya, which may be longer than the room there is, but where in it the
   // reader is: the line being read, the next, and what is left of the aya)
-  const spot = typeof Recite !== 'undefined' && !$('#recBar').hidden ? Recite.spot() : null;
+  const spot = typeof Recite !== 'undefined' && !$('#recBar').hidden ? Recite.spot?.() ?? null : null;
   if (spot && S.act == null && !wel?.isConnected) box = { top: spot.line.top, bottom: (spot.next || spot.line).bottom };
   // the page header's lowest part (its box can be shorter than its buttons)
   const ph = pg?.querySelector('.phead');
@@ -1191,6 +1191,8 @@ function onResize() {
 if ('ResizeObserver' in window) new ResizeObserver(onResize).observe($('#probe'));
 window.addEventListener('resize', onResize);
 window.addEventListener('resize', keepClear);
+// (and looked at again as the reading goes on, whatever else was missed: never left over the line being read)
+setInterval(() => { if (!$('#recBar').hidden && !document.hidden) keepClear(); }, 800);
 // (the reciting bar taller, with what is heard written in it: placed again)
 if (window.ResizeObserver) new ResizeObserver(() => { if (!$('#recBar').hidden) keepClear(); }).observe($('#recBar'));
 window.addEventListener('orientationchange', () => { onResize(); setTimeout(onResize, 400); });

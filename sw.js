@@ -7,7 +7,7 @@
 // requests data with ?v=N, so bumping DATA_VERSION there fetches new copies.
 // Hafs page fonts (verses.quran.foundation) are cached as pages are opened.
 // Recitation audio: see audioResponse below.
-const VERSION = 'quran-v255';
+const VERSION = 'quran-v256';
 const TAFSIR = 'tafsir-saadi';
 // the other tafsirs (app.js: TAFASIR), an aya at a time from GitHub, kept once read, across versions
 const TAFSIR_MORE = 'tafsir-more';
@@ -31,14 +31,28 @@ const MUSHAF = 'mushaf-data';
 const MODELS = ['transformers-cache', 'muaalem-lab'];
 const SHELL = ['./', 'index.html', 'app.css', 'desk.css', 'app.js', 'desk.js', 'sync.js', 'plan.js', 'extras.js', 'marks.js', 'prayer.js', 'adhkar.js', 'hadith.js', 'hadith.css', 'hadith-worker.js', 'listen.js', 'recite.js', 'hifz.js', 'word.js', 'asr-worker.js', 'match.js', 'mu.js', 'mu-worker.js', 'ctc.js', 'fbank.js', 'capture.js', 'install.js', 'ui.css', 'ui.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
+// a file of this very version. While a push spreads, GitHub's servers may give some files new and some
+// old: a phone that updated in that moment kept an old recite.js beside the new app.js (v255: the reciting
+// bar then stayed over the line being read). Each script is published with its version on its last line
+// (pages.yml); another's is asked for again, and past TRIES the update waits for the next opening
+const TRIES = 6, LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname); // (served from the sources: no versions in them)
+async function fetchNew(u) {
+  for (let i = 0; ; i++) {
+    const res = await fetch(new Request(`${u}${u.includes('?') ? '&' : '?'}v=${VERSION}${i ? '.' + i : ''}`, { cache: 'reload' }));
+    const its = res.ok && !LOCAL && /\.js$/.test(u) ? (await res.clone().text()).match(/\/\*(quran-v\d+)\*\/\s*$/)?.[1] || 'older' : null;
+    if (res.ok && (its === null || its === VERSION)) return res;
+    if (i >= TRIES - 1) throw new Error(`${u} ${its || res.status}`);
+    await new Promise(r => setTimeout(r, 4000));
+  }
+}
+
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION)
     // each file asked for past every cache on the way (GitHub's CDN keeps a file up to ten minutes
     // after a push: a version saved in that time kept an old file of it for as long as it lasted),
     // and saved under its own name
     .then(c => Promise.all(SHELL.map(async u => {
-      const res = await fetch(new Request(`${u}${u.includes('?') ? '&' : '?'}v=${VERSION}`, { cache: 'reload' }));
-      if (!res.ok) throw new Error(`${u} ${res.status}`);
+      const res = await fetchNew(u);
       await c.put(new URL(u, self.registration.scope).href, res);
     })))
     .then(() => self.skipWaiting()));
